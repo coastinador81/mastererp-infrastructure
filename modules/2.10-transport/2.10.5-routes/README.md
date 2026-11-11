@@ -9,8 +9,8 @@ del repartidor declarados; no desplegados.
 Las rutas nuevas son `GET /driver-route` y `POST
 /routes/{route_id}/driver-deliveries/{order_id}` bajo empresa. Ambas reutilizan
 la Lambda de Rutas y el mismo authorizer; no crean lógica ni infraestructura
-paralela. El Storefront agrega dos rutas JWT equivalentes bajo `/v1/storefront`;
-resuelven la empresa por el dominio activo y reutilizan la misma Lambda.
+paralela. La aplicación independiente Repartidores consume estas rutas de
+empresa; el Storefront público no expone comandos operativos internos.
 
 
 ## Contrato y estado de esta capa
