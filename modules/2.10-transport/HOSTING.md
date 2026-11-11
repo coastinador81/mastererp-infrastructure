@@ -16,3 +16,9 @@ publicación con Ecommerce, Finanzas, Inventario o Storefront.
 Infrastructure aprovisiona únicamente mediante el workflow manual autorizado
 `Provision transporte-dev.uonify.com`. Platform publica el build mediante su
 workflow propio y conserva la única fuente editable de la interfaz.
+
+El workflow usa las credenciales DEV existentes del repositorio, valida que la
+cuenta efectiva sea `277352717693` antes de operar y exige el texto de
+confirmación `PROVISION_TRANSPORT_DEV`. Los roles OIDC de publicación no se
+reutilizan para aprovisionar porque sus permisos están limitados al bucket y la
+distribución de su aplicación.
