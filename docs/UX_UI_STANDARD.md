@@ -47,14 +47,14 @@ Los estados de éxito, advertencia y error también llevan texto o icono compren
 - Radios orientativos: 8 px en controles, 12–16 px en tarjetas. Bordes discretos y sombras mínimas; superficies sin opacidad global.
 - Contenido centrado con máximo aproximado de 1480 px y columnas que permitan encoger el área principal. Menú de referencia de unos 256 px y encabezado de unos 80 px en escritorio; son dimensiones del shell, no alturas rígidas para todo contenido.
 - Reutilizar encabezados, breadcrumbs, botones, iconos, campos, tablas, paginación y estados existentes. Buscar antes de crear otro componente o una dependencia de iconos.
-- La implementación heredada usa variables `--finance-*` y alcance `.finance-app`. No importar esa hoja esperando que defina la identidad común ni añadir esa clase a otra aplicación para forzar su apariencia. Los consumidores se migran gradualmente a los tokens `--uon-*` compartidos.
+- La base administrativa compartida vive en `frontend/shared/ui/admin-application.css`. Mantiene temporalmente variables `--finance-*` y alcance `.finance-app` para compatibilidad; el código nuevo usa `--uon-*`. No añadir la clase para conceder identidad, comportamiento o permisos.
 - Al necesitar una base compartida para otro módulo, extraer o adaptar los componentes en su propietario técnico común de Platform, conservando estos valores y revisando consumidores. No duplicar una paleta o una fuente por módulo. La existencia de tokens no acredita que todas las pantallas o componentes ya estén migrados.
 
 Fundamentos corporativos comunes: azul rector `#0178F7`, azul de acción accesible `#006AE1`, aqua reservado a IA/Uony y actividad en vivo, retícula de 8 px con ajuste fino de 4 px, radios 4/8/12/16 px y movimiento de 120/200/320 ms con reducción de movimiento. Los colores semánticos se usan para estados, no como decoración. JetBrains Mono se reserva para identificadores técnicos cuando ayude a distinguirlos.
 
 Referencias de código existentes, verificadas en Platform:
 
-- [Tokens y estilos de Finanzas](https://github.com/eticayservicios/mastererp-platform/blob/dev/frontend/modules/2.2-finance/src/finance.css).
+- [Fundamentos corporativos](https://github.com/eticayservicios/mastererp-platform/blob/dev/frontend/shared/ui/design-tokens.css) y [base administrativa](https://github.com/eticayservicios/mastererp-platform/blob/dev/frontend/shared/ui/admin-application.css).
 - [Iconos de línea](https://github.com/eticayservicios/mastererp-platform/blob/dev/frontend/modules/2.2-finance/src/FinanceIcon.jsx) y [navegación](https://github.com/eticayservicios/mastererp-platform/blob/dev/frontend/modules/2.2-finance/src/FinanceNavigation.jsx).
 - [Listado y buscador de Proveedores](https://github.com/eticayservicios/mastererp-platform/blob/dev/frontend/modules/2.2-finance/2.2.1-administration/screens/parties/SupplierDirectory.jsx) y [fila accesible](https://github.com/eticayservicios/mastererp-platform/blob/dev/frontend/modules/2.2-finance/2.2.1-administration/screens/parties/SupplierRow.jsx).
 - [Fuente local y procedencia](https://github.com/eticayservicios/mastererp-platform/blob/dev/frontend/modules/2.2-finance/src/assets/fonts/README.md).
