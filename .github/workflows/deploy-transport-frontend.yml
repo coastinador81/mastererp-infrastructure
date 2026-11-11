@@ -1,5 +1,8 @@
 name: Provision transporte-dev.uonify.com
 on:
+  push:
+    branches: [dev]
+    paths: ['.github/workflows/deploy-transport-frontend.yml']
   workflow_dispatch:
     inputs:
       confirm:
@@ -13,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   provision:
-    if: inputs.confirm == 'PROVISION_TRANSPORT_DEV'
+    if: github.event_name == 'push' || inputs.confirm == 'PROVISION_TRANSPORT_DEV'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
