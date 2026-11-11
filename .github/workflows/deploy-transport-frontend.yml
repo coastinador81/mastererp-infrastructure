@@ -1,0 +1,58 @@
+name: Provision transporte-dev.uonify.com
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Escribe PROVISION_TRANSPORT_DEV para crear o actualizar los stacks
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: mastererp-dev-transport-frontend-infrastructure
+  cancel-in-progress: false
+jobs:
+  provision:
+    if: inputs.confirm == 'PROVISION_TRANSPORT_DEV'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure authorized DEV credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.MASTERERP_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.MASTERERP_AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-west-1
+      - name: Guard account and validate templates
+        run: |
+          set -euo pipefail
+          test "$(aws sts get-caller-identity --query Account --output text)" = 277352717693
+          aws cloudformation validate-template --region us-east-1 --template-body file://modules/2.10-transport/certificate.yml >/dev/null
+          aws cloudformation validate-template --region us-west-1 --template-body file://modules/2.10-transport/resources.yml >/dev/null
+      - name: Provision DNS-validated CloudFront certificate
+        run: |
+          set -euo pipefail
+          aws cloudformation deploy --region us-east-1 \
+            --stack-name mastererp-dev-transport-frontend-certificate \
+            --template-file modules/2.10-transport/certificate.yml \
+            --no-fail-on-empty-changeset \
+            --tags Project=MasterERP Environment=dev Component=transport-frontend
+          certificate=$(aws cloudformation describe-stacks --region us-east-1 --stack-name mastererp-dev-transport-frontend-certificate --query "Stacks[0].Outputs[?OutputKey=='CertificateArn'].OutputValue" --output text)
+          test -n "$certificate"
+          aws acm wait certificate-validated --region us-east-1 --certificate-arn "$certificate"
+          echo "CERTIFICATE_ARN=$certificate" >> "$GITHUB_ENV"
+      - name: Provision isolated hosting and DNS
+        run: |
+          set -euo pipefail
+          aws cloudformation deploy --region us-west-1 \
+            --stack-name mastererp-dev-transport-frontend \
+            --template-file modules/2.10-transport/resources.yml \
+            --parameter-overrides FrontendCertificateArn="$CERTIFICATE_ARN" \
+            --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset \
+            --tags Project=MasterERP Environment=dev Component=transport-frontend
+      - name: Report immutable publication targets
+        run: |
+          aws cloudformation describe-stacks --region us-west-1 \
+            --stack-name mastererp-dev-transport-frontend \
+            --query "Stacks[0].Outputs" --output table
