@@ -20,14 +20,25 @@ def main():
     c=s.client('cloudformation');plan_file=a.output/(a.domain+'-plan.json')
     state=c.describe_stacks(StackName=stack)['Stacks'][0]
     if a.action=='prepare':
-        before=decode(c.get_template(StackName=stack,TemplateStage='Original')['TemplateBody']);candidate=decode((ROOT/source).read_text(encoding='utf-8'))
-        assert before['Resources'].keys()<=candidate['Resources'].keys() and 'Transform' not in candidate
+        before=decode(c.get_template(StackName=stack,TemplateStage='Original')['TemplateBody']);source_candidate=decode((ROOT/source).read_text(encoding='utf-8'))
+        assert before['Resources'].keys()<=source_candidate['Resources'].keys() and 'Transform' not in source_candidate
+        candidate=copy.deepcopy(before) if a.domain=='identity' else source_candidate
+        callbacks=('https://finanzas-dev.uonify.com/auth/callback','https://ecom-dev.uonify.com/auth/callback','https://transporte-dev.uonify.com/auth/callback')
+        logouts=('https://finanzas-dev.uonify.com/','https://ecom-dev.uonify.com/','https://transporte-dev.uonify.com/')
+        if a.domain=='identity':
+            source_web=source_candidate['Resources']['WebClient']['Properties']
+            assert all(value in source_web['CallbackURLs'] for value in callbacks)
+            assert all(value in source_web['LogoutURLs'] for value in logouts)
+            for value in callbacks:
+                if value not in candidate['Resources']['WebClient']['Properties']['CallbackURLs']:candidate['Resources']['WebClient']['Properties']['CallbackURLs'].append(value)
+            for value in logouts:
+                if value not in candidate['Resources']['WebClient']['Properties']['LogoutURLs']:candidate['Resources']['WebClient']['Properties']['LogoutURLs'].append(value)
         for key,value in before['Resources'].items():
             if a.domain=='identity' and key=='WebClient':
                 expected=copy.deepcopy(value)
-                for callback in ('https://finanzas-dev.uonify.com/auth/callback','https://ecom-dev.uonify.com/auth/callback','https://transporte-dev.uonify.com/auth/callback'):
+                for callback in callbacks:
                     if callback not in expected['Properties']['CallbackURLs']:expected['Properties']['CallbackURLs'].append(callback)
-                for logout in ('https://finanzas-dev.uonify.com/','https://ecom-dev.uonify.com/','https://transporte-dev.uonify.com/'):
+                for logout in logouts:
                     if logout not in expected['Properties']['LogoutURLs']:expected['Properties']['LogoutURLs'].append(logout)
                 assert candidate['Resources'][key]==expected
             else:assert candidate['Resources'][key]==value,key
