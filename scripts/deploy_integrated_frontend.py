@@ -24,11 +24,13 @@ def main():
         for key,value in before['Resources'].items():
             if a.domain=='identity' and key=='WebClient':
                 expected=copy.deepcopy(value)
-                if 'https://finanzas-dev.uonify.com/auth/callback' not in expected['Properties']['CallbackURLs']:expected['Properties']['CallbackURLs'].append('https://finanzas-dev.uonify.com/auth/callback')
-                if 'https://finanzas-dev.uonify.com/' not in expected['Properties']['LogoutURLs']:expected['Properties']['LogoutURLs'].append('https://finanzas-dev.uonify.com/')
+                for callback in ('https://finanzas-dev.uonify.com/auth/callback','https://ecom-dev.uonify.com/auth/callback','https://transporte-dev.uonify.com/auth/callback'):
+                    if callback not in expected['Properties']['CallbackURLs']:expected['Properties']['CallbackURLs'].append(callback)
+                for logout in ('https://finanzas-dev.uonify.com/','https://ecom-dev.uonify.com/','https://transporte-dev.uonify.com/'):
+                    if logout not in expected['Properties']['LogoutURLs']:expected['Properties']['LogoutURLs'].append(logout)
                 assert candidate['Resources'][key]==expected
             else:assert candidate['Resources'][key]==value,key
-        changes='integrated-finance-'+str(int(time.time()))
+        changes='integrated-'+a.domain+'-'+str(int(time.time()))
         parameters=[{'ParameterKey':x['ParameterKey'],'UsePreviousValue':True} for x in state.get('Parameters',[])]
         c.create_change_set(StackName=stack,ChangeSetName=changes,ChangeSetType='UPDATE',TemplateBody=json.dumps(candidate),Parameters=parameters,Capabilities=['CAPABILITY_NAMED_IAM'])
         try:c.get_waiter('change_set_create_complete').wait(StackName=stack,ChangeSetName=changes,WaiterConfig={'Delay':3,'MaxAttempts':100})

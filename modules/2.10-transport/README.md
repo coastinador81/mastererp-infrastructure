@@ -10,11 +10,11 @@ Objetivo específico: Gestionar repartidores y proveedores de transporte.
 - **Dependencias:** Operations.
 - **APIs futuras:** gestión de repartidores y transportistas.
 - **Herramientas MCP futuras:** transport.assign_delivery.
-- **Estado:** APIs candidatas declaradas; hosting independiente de Repartidores pendiente de aprovisionamiento autorizado.
+- **Estado:** APIs candidatas declaradas; hosting independiente de Repartidores aprovisionado en DEV y publicación operativa desde Platform.
 
 El acceso frontend objetivo es `transporte-dev.uonify.com`, con nombre visible
 **Repartidores**. Platform es la única fuente del código. Esta capa debe declarar
-S3 privado, CloudFront, certificado, DNS y rol OIDC antes de habilitar su enlace;
+S3 privado, CloudFront, certificado, DNS y rol OIDC para habilitar su enlace;
 no se reutilizan recursos de Ecommerce, Finanzas ni Storefront.
 
 ## Contrato y estado de esta capa
