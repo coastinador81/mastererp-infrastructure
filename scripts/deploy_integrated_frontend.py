@@ -23,7 +23,7 @@ def main():
         before=decode(c.get_template(StackName=stack,TemplateStage='Original')['TemplateBody']);source_candidate=decode((ROOT/source).read_text(encoding='utf-8'))
         assert before['Resources'].keys()<=source_candidate['Resources'].keys() and 'Transform' not in source_candidate
         candidate=copy.deepcopy(before) if a.domain=='identity' else source_candidate
-        callbacks=('https://finanzas-dev.uonify.com/auth/callback','https://ecom-dev.uonify.com/auth/callback','https://transporte-dev.uonify.com/auth/callback')
+        callbacks=('https://dev.uonify.com/api/auth/mastererp/callback','https://finanzas-dev.uonify.com/auth/callback','https://ecom-dev.uonify.com/auth/callback','https://transporte-dev.uonify.com/auth/callback')
         logouts=('https://finanzas-dev.uonify.com/','https://ecom-dev.uonify.com/','https://transporte-dev.uonify.com/')
         if a.domain=='identity':
             source_web=source_candidate['Resources']['WebClient']['Properties']

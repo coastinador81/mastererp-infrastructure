@@ -41,6 +41,4 @@ jobs:
       - name: Verify Transport callback and logout
         run: |
           set -euo pipefail
-          client=$(aws cloudformation describe-stack-resource --stack-name mastererp-dev-identity --logical-resource-id WebClient --query StackResourceDetail.PhysicalResourceId --output text)
-          pool=$(aws cloudformation describe-stack-resource --stack-name mastererp-dev-identity --logical-resource-id UserPool --query StackResourceDetail.PhysicalResourceId --output text)
-          aws cognito-idp describe-user-pool-client --user-pool-id "$pool" --client-id "$client" --query "UserPoolClient.[contains(CallbackURLs, 'https://transporte-dev.uonify.com/auth/callback'), contains(LogoutURLs, 'https://transporte-dev.uonify.com/')]" --output text | grep -q $'True\tTrue'
+          aws cognito-idp describe-user-pool-client --user-pool-id us-west-1_oCn3VipDO --client-id 56psiha6rtmsu8qklace85k8m0 --query "UserPoolClient.[contains(CallbackURLs, 'https://dev.uonify.com/api/auth/mastererp/callback'), contains(CallbackURLs, 'https://transporte-dev.uonify.com/auth/callback'), contains(LogoutURLs, 'https://transporte-dev.uonify.com/')]" --output text | grep -q $'True\tTrue\tTrue'
