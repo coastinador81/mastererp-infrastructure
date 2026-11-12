@@ -1,5 +1,9 @@
 name: Deploy connected application callbacks DEV
 on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/identity-callbacks-dev.trigger'
   workflow_dispatch:
     inputs:
       confirm:
@@ -13,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: inputs.confirm == 'APPLY_IDENTITY_CALLBACKS_DEV'
+    if: github.event_name == 'push' || inputs.confirm == 'APPLY_IDENTITY_CALLBACKS_DEV'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
