@@ -35,9 +35,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(aws sts get-caller-identity --query Account --output text)" = 277352717693
-          python scripts/deploy_integrated_frontend.py identity prepare --profile default --output /tmp/mastererp-identity-plan
+          python scripts/deploy_integrated_frontend.py identity prepare --profile environment --output /tmp/mastererp-identity-plan
       - name: Apply guarded identity change set
-        run: python scripts/deploy_integrated_frontend.py identity execute --profile default --output /tmp/mastererp-identity-plan
+        run: python scripts/deploy_integrated_frontend.py identity execute --profile environment --output /tmp/mastererp-identity-plan
       - name: Verify Transport callback and logout
         run: |
           set -euo pipefail

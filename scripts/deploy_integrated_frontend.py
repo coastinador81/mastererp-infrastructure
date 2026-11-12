@@ -15,7 +15,8 @@ def main():
     a.output.mkdir(parents=True,exist_ok=True)
     stack='mastererp-dev-identity' if a.domain=='identity' else 'mastererp-dev-uonify-hosting'
     source='modules/1.0-platform-base/1.2-platform-management/1.2.1-identity-access/resources.yml' if a.domain=='identity' else 'modules/0-uonify/resources.yml'
-    s=boto3.Session(profile_name=a.profile,region_name='us-west-1');assert s.client('sts').get_caller_identity()['Account']=='277352717693'
+    profile=None if a.profile=='environment' else a.profile
+    s=boto3.Session(profile_name=profile,region_name='us-west-1');assert s.client('sts').get_caller_identity()['Account']=='277352717693'
     c=s.client('cloudformation');plan_file=a.output/(a.domain+'-plan.json')
     state=c.describe_stacks(StackName=stack)['Stacks'][0]
     if a.action=='prepare':
