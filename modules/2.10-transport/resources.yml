@@ -142,9 +142,39 @@ Resources:
         - {Key: Project, Value: MasterERP}
         - {Key: Environment, Value: !Ref Environment}
         - {Key: Component, Value: transport-frontend}
+  RoutesPublisherRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub mastererp-${Environment}-transport-routes-github-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Federated: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'}
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:eticayservicios@144081289/mastererp-platform@1434968316:ref:refs/heads/dev
+      Policies:
+        - PolicyName: publish-transport-routes-only
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [lambda:GetFunction, lambda:GetFunctionConfiguration, lambda:UpdateFunctionCode, lambda:GetPolicy, lambda:AddPermission]
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:mastererp-${Environment}-routes
+              - Effect: Allow
+                Action: [apigateway:GET, apigateway:POST]
+                Resource: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/${OperationsApiId}/routes*
+      Tags:
+        - {Key: Project, Value: MasterERP}
+        - {Key: Environment, Value: !Ref Environment}
+        - {Key: Component, Value: transport-routes}
 Outputs:
   FrontendBucketName: {Value: !Ref FrontendBucket}
   FrontendDistributionId: {Value: !Ref FrontendDistribution}
   FrontendDistributionDomain: {Value: !GetAtt FrontendDistribution.DomainName}
   FrontendPublisherRoleArn: {Value: !GetAtt FrontendPublisherRole.Arn}
+  RoutesPublisherRoleArn: {Value: !GetAtt RoutesPublisherRole.Arn}
   FrontendUrl: {Value: !Sub 'https://${FrontendDomainName}'}

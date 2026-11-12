@@ -12,6 +12,10 @@ publicación con Ecommerce, Finanzas, Inventario o Storefront.
   `/v1/uonify/*` y `/v1/companies/*`.
 - Rol OIDC exclusivo `mastererp-dev-transport-frontend-github-role`, limitado
   a Platform `dev`, su bucket y su distribución.
+- Rol OIDC exclusivo `mastererp-dev-transport-routes-github-role`, limitado a
+  actualizar `mastererp-dev-routes` y administrar únicamente las rutas del API
+  HTTP de Operaciones. Platform lo consume desde un workflow backend separado;
+  el pipeline del frontend no despliega Lambdas ni API Gateway.
 
 Infrastructure aprovisiona únicamente mediante el workflow manual autorizado
 `Provision transporte-dev.uonify.com`. Platform publica el build mediante su
