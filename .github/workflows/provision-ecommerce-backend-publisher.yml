@@ -1,0 +1,43 @@
+name: Provision E-commerce backend publisher DEV
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Escribe PROVISION_ECOMMERCE_BACKEND_DEV para actualizar el rol aislado
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: mastererp-dev-ecommerce-backend-infrastructure
+  cancel-in-progress: false
+jobs:
+  provision:
+    if: inputs.confirm == 'PROVISION_ECOMMERCE_BACKEND_DEV'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure authorized DEV credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-west-1
+      - name: Validate and update the existing E-commerce stack
+        run: |
+          set -euo pipefail
+          test "$(aws sts get-caller-identity --query Account --output text)" = 277352717693
+          aws cloudformation validate-template --template-body file://modules/2.3-ecommerce/resources.yml >/dev/null
+          certificate=$(aws cloudformation describe-stacks --stack-name mastererp-dev-ecommerce-frontend --query "Stacks[0].Parameters[?ParameterKey=='FrontendCertificateArn'].ParameterValue" --output text)
+          test -n "$certificate" && test "$certificate" != None
+          aws cloudformation deploy --stack-name mastererp-dev-ecommerce-frontend \
+            --template-file modules/2.3-ecommerce/resources.yml \
+            --parameter-overrides FrontendCertificateArn="$certificate" \
+            --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset \
+            --tags Project=MasterERP Environment=dev Component=ecommerce-frontend
+      - name: Verify isolated publisher role
+        run: |
+          set -euo pipefail
+          role=$(aws cloudformation describe-stacks --stack-name mastererp-dev-ecommerce-frontend --query "Stacks[0].Outputs[?OutputKey=='BackendPublisherRoleArn'].OutputValue" --output text)
+          test "$role" = arn:aws:iam::277352717693:role/mastererp-dev-ecommerce-backend-github-role
