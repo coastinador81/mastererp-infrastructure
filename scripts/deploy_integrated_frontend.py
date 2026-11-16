@@ -33,6 +33,10 @@ def main():
                 if value not in candidate['Resources']['WebClient']['Properties']['CallbackURLs']:candidate['Resources']['WebClient']['Properties']['CallbackURLs'].append(value)
             for value in logouts:
                 if value not in candidate['Resources']['WebClient']['Properties']['LogoutURLs']:candidate['Resources']['WebClient']['Properties']['LogoutURLs'].append(value)
+            source_storefront=source_candidate['Resources']['StorefrontClient']['Properties']
+            for field in ('CallbackURLs','LogoutURLs'):
+                for value in source_storefront[field]:
+                    if value not in candidate['Resources']['StorefrontClient']['Properties'][field]:candidate['Resources']['StorefrontClient']['Properties'][field].append(value)
         for key,value in before['Resources'].items():
             if a.domain=='identity' and key=='WebClient':
                 expected=copy.deepcopy(value)
@@ -40,6 +44,13 @@ def main():
                     if callback not in expected['Properties']['CallbackURLs']:expected['Properties']['CallbackURLs'].append(callback)
                 for logout in logouts:
                     if logout not in expected['Properties']['LogoutURLs']:expected['Properties']['LogoutURLs'].append(logout)
+                assert candidate['Resources'][key]==expected
+            elif a.domain=='identity' and key=='StorefrontClient':
+                expected=copy.deepcopy(value)
+                source_storefront=source_candidate['Resources'][key]['Properties']
+                for field in ('CallbackURLs','LogoutURLs'):
+                    for entry in source_storefront[field]:
+                        if entry not in expected['Properties'][field]:expected['Properties'][field].append(entry)
                 assert candidate['Resources'][key]==expected
             else:assert candidate['Resources'][key]==value,key
         changes='integrated-'+a.domain+'-'+str(int(time.time()))

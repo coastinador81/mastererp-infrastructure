@@ -121,9 +121,11 @@ Resources:
       CallbackURLs:
         - https://tienda-dev.tumandaito.com/auth/callback
         - https://tienda-dev.uonify.com/auth/callback
+        - http://127.0.0.1:4173/auth/callback
       LogoutURLs:
         - https://tienda-dev.tumandaito.com/
         - https://tienda-dev.uonify.com/
+        - http://127.0.0.1:4173/
       AccessTokenValidity: 15
       IdTokenValidity: 15
       RefreshTokenValidity: 1
