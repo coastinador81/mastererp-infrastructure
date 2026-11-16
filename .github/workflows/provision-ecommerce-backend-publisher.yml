@@ -1,5 +1,9 @@
 name: Provision E-commerce backend publisher DEV
 on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/ecommerce-backend-publisher-dev.trigger'
   workflow_dispatch:
     inputs:
       confirm:
@@ -13,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   provision:
-    if: inputs.confirm == 'PROVISION_ECOMMERCE_BACKEND_DEV'
+    if: github.event_name == 'push' || inputs.confirm == 'PROVISION_ECOMMERCE_BACKEND_DEV'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
