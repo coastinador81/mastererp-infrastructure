@@ -186,10 +186,10 @@ Resources:
                 Action: iam:GetRole
                 Resource: arn:aws:iam::277352717693:role/mastererp-dev-operations-OrdersRole-iSaXRUHTgzIe
               - Effect: Allow
-                Action: [cloudformation:DescribeStacks, cloudformation:ListStackResources, cloudformation:GetTemplate, cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet]
+                Action: [cloudformation:DescribeStacks, cloudformation:ListStackResources, cloudformation:GetTemplate, cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet, cloudformation:ContinueUpdateRollback]
                 Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/mastererp-${Environment}-operations/*
               - Effect: Allow
-                Action: s3:PutObject
+                Action: [s3:GetObject, s3:PutObject]
                 Resource: arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-sxnqlc5ufsez/mastererp/dev/orders-sales/*
               - Effect: Allow
                 Action: [apigateway:GET, apigateway:POST]
