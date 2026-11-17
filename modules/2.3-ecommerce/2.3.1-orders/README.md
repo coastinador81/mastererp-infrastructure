@@ -4,8 +4,9 @@ Objetivo específico: Gestionar pedidos y sus transiciones autorizadas.
 
 Responsabilidad: Pedidos, dentro de Ecommerce.
 Estado: candidato CloudFormation no desplegado. `resources.yml` declara Lambda
-privada, rol mínimo, secreto de credenciales de aplicación, logs y seis rutas
-JWT sobre el API Admin existente, incluidas notas y transiciones agrupadas.
+privada, rol mínimo, secreto de credenciales de aplicación, logs y siete rutas
+JWT sobre el API Admin existente, incluidas notas, corrección de dirección y
+transiciones agrupadas.
 
 
 ## Contrato y estado de esta capa
