@@ -179,7 +179,18 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: [lambda:GetFunction, lambda:GetFunctionConfiguration, lambda:UpdateFunctionCode]
-                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:mastererp-${Environment}-ecommerce
+                Resource:
+                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:mastererp-${Environment}-ecommerce
+                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:mastererp-${Environment}-orders
+              - Effect: Allow
+                Action: [cloudformation:DescribeStacks, cloudformation:ListStackResources, cloudformation:GetTemplate, cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet]
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/mastererp-${Environment}-operations/*
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-sxnqlc5ufsez/mastererp/dev/orders-sales/*
+              - Effect: Allow
+                Action: [apigateway:GET, apigateway:POST]
+                Resource: arn:aws:apigateway:us-west-1::/apis/qx8nmypdhi/*
       Tags:
         - {Key: Project, Value: MasterERP}
         - {Key: Environment, Value: !Ref Environment}

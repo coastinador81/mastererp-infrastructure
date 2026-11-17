@@ -22,6 +22,7 @@ def main():
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--add-notes-route", action="store_true")
     parser.add_argument("--add-bulk-route", action="store_true")
+    parser.add_argument("--add-address-correction-route", action="store_true")
     parser.add_argument("--profile", default="andrea_madriz_mastererp")
     args = parser.parse_args()
     session = boto3.Session(profile_name=args.profile, region_name="us-west-1")
@@ -56,6 +57,8 @@ def main():
             expected.add("POST /v1/companies/{company_id}/orders/{order_id}/notes")
         if plan.get("add_bulk_route"):
             expected.add("POST /v1/companies/{company_id}/orders/bulk-transitions")
+        if plan.get("add_address_correction_route"):
+            expected.add("POST /v1/companies/{company_id}/orders/{order_id}/address-corrections")
         added = set(after) - set(before)
         assert added == expected
         for key in added:
@@ -78,11 +81,13 @@ def main():
         s3.upload_file(str(args.artifact), params["ArtifactBucket"], key)
         name = "orders-sales-" + str(int(time.time()))
         change_args = {}
-        if args.add_notes_route or args.add_bulk_route:
+        if args.add_notes_route or args.add_bulk_route or args.add_address_correction_route:
             template = cfn.get_template(StackName=STACK, TemplateStage="Original")["TemplateBody"]
             source = json.loads((Path(__file__).resolve().parents[1] /
                 "modules/2.3-ecommerce/2.3.1-orders/resources.yml").read_text())
             additions = (["OrdersNotesRoute"] if args.add_notes_route else []) + (["OrdersBulkTransitionRoute"] if args.add_bulk_route else [])
+            if args.add_address_correction_route:
+                additions.append("OrdersAddressCorrectionRoute")
             for logical_id in additions:
                 assert logical_id not in template["Resources"]
                 template["Resources"][logical_id] = source["Resources"][logical_id]
@@ -101,6 +106,7 @@ def main():
                 "api_before": api_state(params["ExistingAdminApiId"], before["OrdersIntegration"]),
                 "add_notes_route": args.add_notes_route,
                 "add_bulk_route": args.add_bulk_route,
+                "add_address_correction_route": args.add_address_correction_route,
                 "configuration_sha256": hashlib.sha256(json.dumps(config(), sort_keys=True).encode()).hexdigest()}
         args.plan.parent.mkdir(parents=True, exist_ok=True)
         args.plan.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
@@ -117,6 +123,8 @@ def main():
         allowed.add("OrdersNotesRoute")
     if plan.get("add_bulk_route"):
         allowed.add("OrdersBulkTransitionRoute")
+    if plan.get("add_address_correction_route"):
+        allowed.add("OrdersAddressCorrectionRoute")
     assert set(by_id) <= allowed and "OrdersFunction" in by_id
     resource = by_id["OrdersFunction"]
     assert resource["LogicalResourceId"] == "OrdersFunction" and resource["Action"] == "Modify"
@@ -134,6 +142,9 @@ def main():
     if plan.get("add_bulk_route"):
         bulk = by_id.get("OrdersBulkTransitionRoute")
         assert bulk and bulk["Action"] == "Add" and bulk.get("Replacement", "False") == "False"
+    if plan.get("add_address_correction_route"):
+        address = by_id.get("OrdersAddressCorrectionRoute")
+        assert address and address["Action"] == "Add" and address.get("Replacement", "False") == "False"
     print(json.dumps({"stack": STACK, "changes": [{"LogicalResourceId": r["LogicalResourceId"],
                       "Action": r["Action"], "Replacement": r.get("Replacement", "False")} for r in by_id.values()],
                       "source_commit": plan["source_commit"], "artifact_sha256": plan["artifact_sha256"]}))
@@ -142,9 +153,10 @@ def main():
         cfn.get_waiter("stack_update_complete").wait(StackName=STACK, WaiterConfig={"Delay": 5, "MaxAttempts": 120})
         current_resources = resources()
         assert {key: current_resources[key] for key in plan["physical_ids_before"]} == plan["physical_ids_before"]
-        if plan.get("add_notes_route") or plan.get("add_bulk_route"):
+        if plan.get("add_notes_route") or plan.get("add_bulk_route") or plan.get("add_address_correction_route"):
             if plan.get("add_notes_route"): assert "OrdersNotesRoute" in current_resources
             if plan.get("add_bulk_route"): assert "OrdersBulkTransitionRoute" in current_resources
+            if plan.get("add_address_correction_route"): assert "OrdersAddressCorrectionRoute" in current_resources
             assert_api_after(plan)
         else:
             assert api_state(plan["api_id"], plan["physical_ids_before"]["OrdersIntegration"]) == plan["api_before"]
