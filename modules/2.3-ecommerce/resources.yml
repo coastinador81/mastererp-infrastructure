@@ -190,7 +190,9 @@ Resources:
                 Resource: arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-sxnqlc5ufsez/mastererp/dev/orders-sales/*
               - Effect: Allow
                 Action: [apigateway:GET, apigateway:POST]
-                Resource: arn:aws:apigateway:us-west-1::/apis/qx8nmypdhi/*
+                Resource:
+                  - arn:aws:apigateway:us-west-1::/apis/qx8nmypdhi
+                  - arn:aws:apigateway:us-west-1::/apis/qx8nmypdhi/*
       Tags:
         - {Key: Project, Value: MasterERP}
         - {Key: Environment, Value: !Ref Environment}
