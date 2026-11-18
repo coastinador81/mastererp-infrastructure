@@ -22,7 +22,7 @@ def main():
   _,desired=assemble();candidate=copy.deepcopy(old)
   runtime_params={'DatabaseHost','DatabaseSecretArn','PrivateSubnetIds','SecurityGroupIds','CognitoIssuer','CognitoClientId'}
   for key in runtime_params:candidate['Parameters'][key]=desired['Parameters'][key]
-  for key in ADDITIONS|{'TesoreriaRole','TesoreriaFunction'}:candidate['Resources'][key]=desired['Resources'][key]
+  for key in ADDITIONS|{'TesoreriaRole','TesoreriaFunction','TesoreriaIntegrationRecovered'}:candidate['Resources'][key]=desired['Resources'][key]
   before=routes();receipt_routes={key for key in before if '/finance/receipts' in key};assert len(receipt_routes) in (0,2)
   params={x['ParameterKey']:x['ParameterValue'] for x in parent['Parameters']};bucket=params['ArtifactBucket'];assert all(store.get_public_access_block(Bucket=bucket)['PublicAccessBlockConfiguration'].values())
   digest=hashlib.sha256(a.artifact.read_bytes()).hexdigest();artifact_key=f'mastererp/dev/administration/treasury/{a.source_commit}/{digest}.zip';store.upload_file(str(a.artifact),bucket,artifact_key)
