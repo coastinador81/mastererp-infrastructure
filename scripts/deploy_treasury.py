@@ -6,8 +6,8 @@ from deploy_administration import assemble
 
 PARENT,CHILD,API="mastererp-dev-finance","mastererp-dev-administration","qx8nmypdhi"
 FUNCTION="mastererp-dev-adm-tesoreria"
-ALLOWED={"TesoreriaRole","TesoreriaFunction","TesoreriaIntegrationRecovered","TesoreriaReceiptsApiPermission","PendingReceiptsRoute","ReviewReceiptRoute","RefundAccountsRoute","RefundCreditNotesRoute","SettleOrderRefundRoute"}
-ADDITIONS={"TesoreriaReceiptsApiPermission","PendingReceiptsRoute","ReviewReceiptRoute","RefundAccountsRoute","RefundCreditNotesRoute","SettleOrderRefundRoute"}
+ALLOWED={"TesoreriaRole","TesoreriaFunction","TesoreriaIntegrationRecovered","TesoreriaReceiptsApiPermission","TesoreriaRefundAccountsApiPermission","PendingReceiptsRoute","ReviewReceiptRoute","RefundAccountsRoute","RefundCreditNotesRoute","SettleOrderRefundRoute"}
+ADDITIONS={"TesoreriaReceiptsApiPermission","TesoreriaRefundAccountsApiPermission","PendingReceiptsRoute","ReviewReceiptRoute","RefundAccountsRoute","RefundCreditNotesRoute","SettleOrderRefundRoute"}
 
 def main():
  p=argparse.ArgumentParser();p.add_argument('--artifact',type=Path);p.add_argument('--source-commit');p.add_argument('--plan',type=Path,required=True);p.add_argument('--execute',action='store_true');p.add_argument('--profile',default='andrea_madriz_mastererp');a=p.parse_args()

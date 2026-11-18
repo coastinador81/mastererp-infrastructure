@@ -234,7 +234,8 @@
         }
       }
     },
-    "TesoreriaReceiptsApiPermission":{"Type":"AWS::Lambda::Permission","Properties":{"FunctionName":{"Ref":"TesoreriaFunction"},"Action":"lambda:InvokeFunction","Principal":"apigateway.amazonaws.com","SourceAccount":{"Ref":"AWS::AccountId"},"SourceArn":{"Fn::Sub":"arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/*/v1/companies/*/finance/receipts*"}}}
+    "TesoreriaReceiptsApiPermission":{"Type":"AWS::Lambda::Permission","Properties":{"FunctionName":{"Ref":"TesoreriaFunction"},"Action":"lambda:InvokeFunction","Principal":"apigateway.amazonaws.com","SourceAccount":{"Ref":"AWS::AccountId"},"SourceArn":{"Fn::Sub":"arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/*/v1/companies/*/finance/receipts*"}}},
+    "TesoreriaRefundAccountsApiPermission":{"Type":"AWS::Lambda::Permission","Properties":{"FunctionName":{"Ref":"TesoreriaFunction"},"Action":"lambda:InvokeFunction","Principal":"apigateway.amazonaws.com","SourceAccount":{"Ref":"AWS::AccountId"},"SourceArn":{"Fn::Sub":"arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/GET/v1/companies/*/finance/refund-accounts"}}}
   },
   "Outputs": {
     "TesoreriaFunctionArn": {
