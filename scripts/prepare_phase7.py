@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import time
@@ -91,7 +92,7 @@ def prepare_domain(args, domain, base, artifact_manifest):
     parameters = []
     for key in template["Parameters"]:
         if key.endswith("ArtifactKey"):
-            module = key[:-11].lower(); item = artifact_manifest[module]
+            module = re.sub(r"(?<!^)(?=[A-Z])", "-", key[:-11]).lower(); item = artifact_manifest[module]
             archive = args.artifacts / item["file"]
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
             if digest != item["sha256"]:

@@ -3,8 +3,7 @@
 Objetivo específico: Consultar y controlar existencias; reglas de movimientos pendientes de contrato.
 
 Responsabilidad: Inventario, dentro de Inventario.
-Estado: candidato CloudFormation no desplegado: Lambda privada, cinco rutas JWT,
-rol mínimo, secreto de aplicación y VPC.
+Estado: Lambda `mastererp-dev-inventory-receipts` desplegada en DEV, con dos rutas JWT, rol mínimo, secreto de aplicación y VPC.
 
 
 ## Contrato y estado de esta capa
@@ -13,6 +12,8 @@ Código: 2.1.1. Nombre/ruta: `2.1.1-inventory`. Objetivo y alcance: los descrito
 
 Capa: infraestructura. Dependencias: contexto autenticado, tenant y contratos del padre cuando correspondan; contratos adicionales pendientes de definición. Exclusiones: lógica y recursos de otros módulos; conectores técnicos fuera de Digital Sales. APIs/eventos/MCP: no declarar disponibles por existir esta carpeta; revisar implementación y contrato antes de consumir. Propuestas sin contrato confirmado permanecen pendientes.
 
-Estado verificable: JSON válido y estructura local; AWS no fue modificado.
+Estado verificable: plantilla validada y recurso desplegado en `mastererp-dev-catalog`; Cognito y CORS autorizan los orígenes de Inventario DEV y localhost.
 
-Validaciones: estructura local mediante scripts/validate_structure.py. Pendientes: contratos específicos, responsable nominal y pruebas funcionales antes de habilitar esta capacidad.
+La plantilla declara `mastererp-dev-inventory-receipts` y dos rutas JWT para listar y detallar órdenes de compra desde Recepciones. El artefacto usa `InventoryReceiptsArtifactKey`; la función emplea la conexión PostgreSQL de la aplicación y lee la función controlada de Finanzas.
+
+Validaciones: estructura local mediante scripts/validate_structure.py. Pendientes: responsable nominal y definición de estados de compra habilitados para recepción; por ahora la función solo consulta y valida órdenes, sin registrar entradas.
