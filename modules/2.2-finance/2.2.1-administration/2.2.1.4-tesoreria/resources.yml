@@ -215,6 +215,9 @@
     },
     "PendingReceiptsRoute":{"Type":"AWS::ApiGatewayV2::Route","Properties":{"ApiId":{"Ref":"ExistingAdminApiId"},"RouteKey":"GET /v1/companies/{company_id}/finance/receipts/pending","AuthorizationType":"JWT","AuthorizerId":{"Ref":"AdminJwtAuthorizerId"},"Target":{"Fn::Join":["/",["integrations",{"Ref":"TesoreriaIntegrationRecovered"}]]}}},
     "ReviewReceiptRoute":{"Type":"AWS::ApiGatewayV2::Route","Properties":{"ApiId":{"Ref":"ExistingAdminApiId"},"RouteKey":"POST /v1/companies/{company_id}/finance/receipts/{order_id}/review","AuthorizationType":"JWT","AuthorizerId":{"Ref":"AdminJwtAuthorizerId"},"Target":{"Fn::Join":["/",["integrations",{"Ref":"TesoreriaIntegrationRecovered"}]]}}},
+    "RefundAccountsRoute":{"Type":"AWS::ApiGatewayV2::Route","Properties":{"ApiId":{"Ref":"ExistingAdminApiId"},"RouteKey":"GET /v1/companies/{company_id}/finance/refund-accounts","AuthorizationType":"JWT","AuthorizerId":{"Ref":"AdminJwtAuthorizerId"},"Target":{"Fn::Join":["/",["integrations",{"Ref":"TesoreriaIntegrationRecovered"}]]}}},
+    "RefundCreditNotesRoute":{"Type":"AWS::ApiGatewayV2::Route","Properties":{"ApiId":{"Ref":"ExistingAdminApiId"},"RouteKey":"GET /v1/companies/{company_id}/finance/receipts/{order_id}/credit-notes","AuthorizationType":"JWT","AuthorizerId":{"Ref":"AdminJwtAuthorizerId"},"Target":{"Fn::Join":["/",["integrations",{"Ref":"TesoreriaIntegrationRecovered"}]]}}},
+    "SettleOrderRefundRoute":{"Type":"AWS::ApiGatewayV2::Route","Properties":{"ApiId":{"Ref":"ExistingAdminApiId"},"RouteKey":"POST /v1/companies/{company_id}/finance/receipts/{order_id}/refund","AuthorizationType":"JWT","AuthorizerId":{"Ref":"AdminJwtAuthorizerId"},"Target":{"Fn::Join":["/",["integrations",{"Ref":"TesoreriaIntegrationRecovered"}]]}}},
     "TesoreriaApiPermission": {
       "Type": "AWS::Lambda::Permission",
       "Properties": {

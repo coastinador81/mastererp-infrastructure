@@ -6,8 +6,8 @@ from deploy_administration import assemble
 
 PARENT,CHILD,API="mastererp-dev-finance","mastererp-dev-administration","qx8nmypdhi"
 FUNCTION="mastererp-dev-adm-tesoreria"
-ALLOWED={"TesoreriaRole","TesoreriaFunction","TesoreriaIntegrationRecovered","TesoreriaReceiptsApiPermission","PendingReceiptsRoute","ReviewReceiptRoute"}
-ADDITIONS={"TesoreriaReceiptsApiPermission","PendingReceiptsRoute","ReviewReceiptRoute"}
+ALLOWED={"TesoreriaRole","TesoreriaFunction","TesoreriaIntegrationRecovered","TesoreriaReceiptsApiPermission","PendingReceiptsRoute","ReviewReceiptRoute","RefundAccountsRoute","RefundCreditNotesRoute","SettleOrderRefundRoute"}
+ADDITIONS={"TesoreriaReceiptsApiPermission","PendingReceiptsRoute","ReviewReceiptRoute","RefundAccountsRoute","RefundCreditNotesRoute","SettleOrderRefundRoute"}
 
 def main():
  p=argparse.ArgumentParser();p.add_argument('--artifact',type=Path);p.add_argument('--source-commit');p.add_argument('--plan',type=Path,required=True);p.add_argument('--execute',action='store_true');p.add_argument('--profile',default='andrea_madriz_mastererp');a=p.parse_args()
@@ -23,7 +23,7 @@ def main():
   runtime_params={'DatabaseHost','DatabaseSecretArn','PrivateSubnetIds','SecurityGroupIds','CognitoIssuer','CognitoClientId'}
   for key in runtime_params:candidate['Parameters'][key]=desired['Parameters'][key]
   for key in ADDITIONS|{'TesoreriaRole','TesoreriaFunction','TesoreriaIntegrationRecovered'}:candidate['Resources'][key]=desired['Resources'][key]
-  before=routes();receipt_routes={key for key in before if '/finance/receipts' in key};assert len(receipt_routes) in (0,2)
+  before=routes();receipt_routes={key for key in before if '/finance/receipts' in key};assert len(receipt_routes) in (0,2,4)
   params={x['ParameterKey']:x['ParameterValue'] for x in parent['Parameters']};bucket=params['ArtifactBucket'];assert all(store.get_public_access_block(Bucket=bucket)['PublicAccessBlockConfiguration'].values())
   digest=hashlib.sha256(a.artifact.read_bytes()).hexdigest();artifact_key=f'mastererp/dev/administration/treasury/{a.source_commit}/{digest}.zip';store.upload_file(str(a.artifact),bucket,artifact_key)
   body=json.dumps(candidate,sort_keys=True,separators=(',',':')).encode();template_key='mastererp/dev/finance/templates/'+hashlib.sha256(body).hexdigest()+'.json';store.put_object(Bucket=bucket,Key=template_key,Body=body,ContentType='application/json',ServerSideEncryption='AES256')
@@ -43,6 +43,14 @@ def main():
  print(json.dumps({'changes':summary,'source_commit':plan['source_commit'],'sha256':plan['sha256']}))
  if a.execute:
   cf.execute_change_set(ChangeSetName=plan['change_set']);cf.get_waiter('stack_update_complete').wait(StackName=PARENT,WaiterConfig={'Delay':5,'MaxAttempts':120})
-  assert all(routes()[key]['AuthorizationType']=='JWT' for key in ('GET /v1/companies/{company_id}/finance/receipts/pending','POST /v1/companies/{company_id}/finance/receipts/{order_id}/review'))
+  expected_routes=(
+    'GET /v1/companies/{company_id}/finance/receipts/pending',
+    'POST /v1/companies/{company_id}/finance/receipts/{order_id}/review',
+    'GET /v1/companies/{company_id}/finance/refund-accounts',
+    'GET /v1/companies/{company_id}/finance/receipts/{order_id}/credit-notes',
+    'POST /v1/companies/{company_id}/finance/receipts/{order_id}/refund',
+  )
+  deployed_routes=routes()
+  assert all(deployed_routes[key]['AuthorizationType']=='JWT' for key in expected_routes)
   current=lam.get_function_configuration(FunctionName=FUNCTION);assert current['State']=='Active' and current['LastUpdateStatus']=='Successful' and current['CodeSha256']==base64.b64encode(bytes.fromhex(plan['sha256'])).decode();print('UPDATE_COMPLETE; Treasury identities preserved')
 if __name__=='__main__':main()
