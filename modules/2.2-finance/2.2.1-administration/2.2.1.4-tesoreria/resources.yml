@@ -189,7 +189,7 @@
           ]
         },
         "PayloadFormatVersion": "2.0",
-        "TimeoutInMillis": 5000
+        "TimeoutInMillis": 15000
       }
     },
     "TesoreriaHealthRouteRecovered": {
