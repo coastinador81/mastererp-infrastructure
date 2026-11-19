@@ -9,7 +9,7 @@ MANIFEST = ROOT / "scripts/phase7_domains.json"
 ALLOWED_TYPES = {"AWS::ApiGatewayV2::Integration", "AWS::ApiGatewayV2::Route",
                  "AWS::ApiGatewayV2::Authorizer",
                  "AWS::IAM::Role", "AWS::Lambda::Function", "AWS::Lambda::Permission",
-                 "AWS::Logs::LogGroup"}
+                 "AWS::Logs::LogGroup", "AWS::Events::Rule"}
 COMMON_PARAMETERS = {"Environment", "ArtifactBucket", "ExistingAdminApiId",
                      "AdminJwtAuthorizerId", "DatabaseHost", "DatabaseSecretArn",
                      "PrivateSubnetIds", "SecurityGroupIds", "CognitoIssuer", "CognitoClientId"}
@@ -50,13 +50,14 @@ def validate(domain, template):
         raise ValueError("Duplicate route in composed template")
     for route in routes:
         public = route["RouteKey"] == "GET /v1/storefront/catalog"
-        storefront = route["RouteKey"].startswith(("GET /v1/storefront/", "POST /v1/storefront/"))
+        storefront = " /v1/storefront/" in route["RouteKey"]
         expected_api = "ExistingClientApiId" if storefront else "ExistingAdminApiId"
         if route["ApiId"] != {"Ref": expected_api}:
             raise ValueError("Route uses the wrong shared API: " + route["RouteKey"])
         if route["AuthorizationType"] != ("NONE" if public else "JWT"):
             raise ValueError("Invalid route authorization: " + route["RouteKey"])
-        authorizer = "StorefrontJwtAuthorizer" if storefront else "AdminJwtAuthorizerId"
+        authorizer = ("StorefrontJwtAuthorizerV2" if "StorefrontJwtAuthorizerV2" in resources
+                      else "StorefrontJwtAuthorizer") if storefront else "AdminJwtAuthorizerId"
         if not public and route.get("AuthorizerId") != {"Ref": authorizer}:
             raise ValueError("Administrative route lacks the shared JWT authorizer")
     expected = COMMON_PARAMETERS | ({"ExistingClientApiId", "StorefrontCognitoClientId"} if domain == "digital-sales" else set())
@@ -65,13 +66,15 @@ def validate(domain, template):
         raise ValueError("Unexpected parameter contract")
     expected_vpc = {"SubnetIds": {"Ref": "PrivateSubnetIds"},
                     "SecurityGroupIds": {"Ref": "SecurityGroupIds"}}
-    for item in resources.values():
+    for logical_id, item in resources.items():
         if item["Type"] == "AWS::Lambda::Function":
             properties = item["Properties"]
             if properties.get("Architectures") != ["arm64"] or properties.get("Runtime") != "python3.12":
                 raise ValueError("Lambda runtime contract mismatch")
-            if properties.get("VpcConfig") != expected_vpc:
+            if logical_id != "ExchangeRateFetcherFunction" and properties.get("VpcConfig") != expected_vpc:
                 raise ValueError("Lambda must use the application VPC contract")
+            if logical_id == "ExchangeRateFetcherFunction" and "VpcConfig" in properties:
+                raise ValueError("Exchange-rate provider fetcher must remain outside the application VPC")
 
 
 def main():

@@ -17,4 +17,11 @@ validador estructural aprobado. El authorizer Storefront usa Cognito MasterERP;
 invitación, reclamación y checkout transaccional aprobaron E2E y observación en
 DEV. No modifica el authorizer administrativo ni el chat de Uonify.
 
+La tasa canónica USD/VES se obtiene fuera de la VPC a las 09:05 y 14:05 de
+Venezuela (`cron(5 13,18 * * ? *)`). El recolector solo puede invocar la Lambda
+de Ecommerce; esta valida y persiste la captura en PostgreSQL. Si el proveedor
+falla, la ejecución falla de forma visible y conserva la última tasa válida. La
+ruta autenticada `GET /v1/exchange-rates/current` permite que las aplicaciones
+MasterERP consuman la misma lectura sin contactar al proveedor.
+
 Validaciones: estructura local mediante scripts/validate_structure.py. Pendientes: contratos específicos, responsable nominal y pruebas funcionales antes de habilitar esta capacidad.
