@@ -215,6 +215,23 @@ Resources:
                   - iam:TagRole
                   - iam:UntagRole
                 Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/uonify/uonify-dev-gha-*"
+              # Antes de crear un rol, CloudFormation comprueba por nombre si ya existe (GetRole y
+              # GetRolePolicy). Si la creación falla, lo limpia por nombre. Mientras el rol no existe,
+              # IAM evalúa esas llamadas contra el ARN sin ruta (role/<nombre>): el 20-11 la primera
+              # creación de ci.yml falló por eso. Este permiso solo sirve para esos nombres en la raíz,
+              # donde no hay ningún rol. Crear sigue siendo solo en /uonify/ y con el límite.
+              - Sid: ComprobarRolesCiPorNombre
+                Effect: Allow
+                Action:
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:ListInstanceProfilesForRole
+                  - iam:ListRoleTags
+                  - iam:DeleteRolePolicy
+                  - iam:DeleteRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/uonify-dev-gha-*"
               # Solo el bucket de ci.yml, a nivel de bucket (el ARN no alcanza a sus objetos), y solo
               # lo que usa la plantilla: ni ciclo de vida ni replicación, que se saltarían la
               # escritura única, ni notificaciones. CloudFormation crea el bucket ya etiquetado, y
