@@ -46,7 +46,7 @@ Estado de la puerta: pide credenciales en la app, `/api/*`, la voz y, desde el 0
 
 ## Estructura técnica
 
-Carpetas sin número (ver Reglas comunes, sección 11). `images/` y `ops/` están previstas y se crearán cuando llegue su contenido.
+Carpetas sin número (ver Reglas comunes, sección 11). `images/` está prevista y se creará cuando llegue su contenido.
 
 | Carpeta | Qué hay | Pruebas |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ Carpetas sin número (ver Reglas comunes, sección 11). `images/` y `ops/` está
 | `host/bootstrap/` | `bootstrap.sh`, `make_host_bundle.sh`, `files/` (apt, Docker, certbot y copia nocturna de PostgreSQL) y `tests/` | `tests/run_*.sh`, `tests/test_pg_backup.sh` y `python3 tests/lint_units.py` |
 | `host/secrets/` | `uonify-secrets-sync.sh` y su servicio, `uonify_secrets_render.py`, `upload_dev_secrets.sh` y `tests/` | `tests/run_*.sh` y `tests/test_upload_dev_secrets.sh` |
 | `images/` (prevista) | Los digests que se despliegan, que hoy solo están en `/etc/uonify/compose.env` del host | — |
-| `ops/` (prevista) | Comprobaciones por SSM (paridad de imágenes, seguridad, simulacro de copia), sin sus salidas; después, alarmas y presupuesto | — |
+| `ops/` | `base.yml` y `ci.yml`, la CI de F1 sin desplegar (ver «Publicación y CI»); después, `despliegue.yml` y alarmas | Ninguna automática: cada cambio, por change set revisado y `simulate` |
 
 Los `run_*.sh` y `test_pg_backup.sh` de `host/` usan contenedores desechables, sin salida a internet ni AWS, y necesitan Docker con las imágenes ya descargadas (`--pull never`): las de `TEST_IMAGE` y `TEST_IMAGES` (por defecto, `uonify-dev-*:devorigin-20261107`, las mismas de ECR) y `postgres:17-alpine`. `test_upload_dev_secrets.sh` corre con el bash 3.2 de macOS y una AWS CLI falsa.
 
@@ -75,6 +75,16 @@ Decisión del dueño (08-11-2026, `4136003`): dev.uonify.com se publica a mano c
 - Sus roles se declaran en esta carpeta y no reutilizan `mastererp-dev-uonify-frontend-github-role`, que es del hosting de app-dev.
 - Sus roles no pueden: leer la configuración de la distribución (`cloudfront:GetDistribution`, `GetDistributionConfig` ni `ListDistributions*`, que devuelven `X-Origin-Verify` en claro); usar el KVS `uonify-dev-gate`; cambiar, probar o publicar las funciones `uonify-dev-gate-*` (leen el KVS al ejecutarse: cambiarlas equivale a leer la clave HMAC o a abrir la puerta); usar `ssm:StartSession` ni `ssm:SendCommand` con documentos de AWS (`AWS-RunShellScript`, `AWS-RunRemoteScript`…), solo con un documento propio cerrado que acepte únicamente digests `sha256:` de `uonify-dev/*`; leer `/uonify/dev/*`, usar `kms:Decrypt` con `alias/uonify-dev` ni leer el bucket de copias.
 - Atar la confianza a la rama `dev` y al workflow (`job_workflow_ref`) no basta: `dev` no tiene protección y cualquiera con push puede editar ese workflow. Lo que dé root en la EC2 o toque la puerta o la distribución sigue a mano mientras `eticayservicios` no configure un entorno con aprobación del dueño.
+
+### `ops/`: CI de F1, sin desplegar
+
+Excepción a `AGENTS.md:19`, como `stack/` (D6): `ops/base.yml`, `ops/ci.yml` y, después, `ops/despliegue.yml` declaran recursos fuera de `resources.yml`. El arquitecto aprobó el 20-11-2026 iniciar F1 con las desviaciones de su diseño, y esta es una de ellas; es transitoria mientras siga D6.
+
+- `base.yml`: el límite `uonify-dev-limite`, techo de todos los roles `/uonify/` de la CI (como mucho, el bucket de artefactos y `uonify-dev/api` y `/clips`; niega iam, `sts:AssumeRole`, ssm, ec2, ebs, kms, CloudFront y su KVS, lambda, cloudformation, secretsmanager, codebuild, escribir en CloudTrail, cambiar políticas de S3 y ECR, el bucket de copias y toda región que no sea eu-west-1); el rol de servicio `uonify-dev-cfn`, que solo crea roles `/uonify/uonify-dev-gha-*` con ese límite y el bucket de artefactos, con las acciones justas de la plantilla, y un presupuesto opcional, solo con avisos.
+- `ci.yml`: el bucket `uonify-dev-artefactos-277352717693-eu-west-1` (solo `migraciones/`, escritura única con `If-None-Match`, sin replicación entrante, y borrados, ciclo de vida y replicación solo del dueño) y 3 roles OIDC, `uonify-dev-gha-lectura`, `-build` y `-migraciones`, que leen o suben migraciones y suben imágenes a `uonify-dev/api` y `/clips`. Ninguno despliega.
+- Nada de esto se aplica al fusionar. Cada stack (`uonify-dev-ops-base` y, con `--role-arn` de `uonify-dev-cfn`, `uonify-dev-ops-ci`) lo crea el dueño una vez, con su sesión y su sí, por change set revisado por cibersegurity y con el sha256 de la plantilla anotado; los `sub` de la confianza salen de la sonda F1.0. Hasta entonces sigue sin haber rol ni workflow de CI.
+- `uonify-dev-cfn` no se amplía: CloudFormation usa el rol de servicio de un stack con cualquiera que pueda operarlo, tenga o no `iam:PassRole`. F1.2 y F1.6 llevan cada uno su propio rol de servicio, limitado a sus recursos. Regla: solo el dueño opera los stacks `uonify-dev-ops-*` (`cloudformation:CreateChangeSet`, `ExecuteChangeSet`, `UpdateStack` y `DeleteStack`); la identidad de despliegue de C3a no tendrá nunca esos permisos.
+- ⚠ Riesgo residual hasta K: 10 confianzas OIDC del equipo en las plantillas de este repo (por ejemplo, `mastererp-dev-uonify-frontend-github-role` en `modules/0-uonify/resources.yml:180-198` y `mastererp-dev-ecommerce-backend-github-role` en `modules/2.3-ecommerce/resources.yml:175-188`) solo exigen `aud` y el `sub` de dev de platform, sin `job_workflow_ref` ni `actor_id`. Cualquier job de platform en dev con `id-token: write`, también uno de Uonify, puede asumirlas, y el límite no lo frena: el job usa su token de GitHub, no la sesión de un rol. Regla para los workflows de Uonify (F1.3-F1.5): `permissions: {}` en el workflow e `id-token: write` solo en los jobs que asumen un rol de Uonify. Añadir `job_workflow_ref` a esas confianzas es parte de K (Miguel).
 
 ## Operación
 
@@ -110,7 +120,7 @@ Las reglas están en las Reglas comunes, sección 3 (D3). En infraestructura la 
 - Quién revisa los change sets de Uonify (el repo pide revisión humana, `CONTRIBUTING.md:9-11`): lo decide el dueño con el arquitecto.
 - Despliegue del backend desde git (imágenes construidas desde el repo y desplegadas por digest): sin CI y pendiente de decisión del dueño.
 - `images/`: construir las imágenes desde git; hoy son overlays selladas por ID sobre imágenes que solo existen en el Mac.
-- `ops/`: ⚠ alarmas y presupuesto, que no existen (ver «Operación»).
+- `ops/`: ⚠ alarmas, simulacro de copia y comprobaciones de seguridad por SSM, que no existen (ver «Operación»); la paridad de imágenes irá en el documento `uonify-dev-comprobar` de `despliegue.yml`. El presupuesto, solo con avisos, es opcional en `ops/base.yml` y no está desplegado.
 - Correo saliente: no hay salida SMTP (587, para SES); hoy el correo se queda en mailpit.
 - Anotar el ARN del certificado ACM de `dev.uonify.com` que usa E4N1, comprobado en vivo.
 - Alinear con el estándar (D6) exige otra plantilla: esta solo se despliega en la cuenta 277352717693 y en eu-west-1 (regla `OnlyUonifyAccountInIreland`).
