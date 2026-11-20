@@ -1,0 +1,296 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Uonify DEV, base de la CI (stack uonify-dev-ops-base, eu-west-1): límite de permisos
+  uonify-dev-limite para los roles /uonify/, rol de servicio uonify-dev-cfn y presupuesto opcional.
+
+# ---------------------------------------------------------------------------------------------
+# F1.1 del diseño F1 (20-11-2026). Fusionar no despliega nada.
+# Lo crea el dueño una vez, con su sesión y su sí, desde un clon en dev, con el sha256 anotado y
+# el change set revisado por cibersegurity. Sin --role-arn: este stack crea el rol de servicio.
+#   aws cloudformation create-change-set --stack-name uonify-dev-ops-base --change-set-type CREATE
+#     --change-set-name f1-1-base --description "F1.1 base.yml sha256 <sha256>"
+#     --template-body file://ops/base.yml --capabilities CAPABILITY_NAMED_IAM --region eu-west-1
+#     --tags Key=Project,Value=uonify Key=Env,Value=dev Key=ManagedBy,Value=cloudformation
+# Después: update-termination-protection --enable-termination-protection. No toca
+# uonify-dev-backend. ops/ci.yml va después, con --role-arn del rol uonify-dev-cfn.
+# Borrado: primero el stack de ci.yml (lo borra uonify-dev-cfn) y después este. CloudFormation lo
+# impone: ci.yml importa la salida uonify-dev-limite-arn.
+# ---------------------------------------------------------------------------------------------
+
+Rules:
+  OnlyUonifyAccountInIreland:
+    Assertions:
+      - Assert: !And
+          - !Equals [!Ref "AWS::Region", eu-west-1]
+          - !Equals [!Ref "AWS::AccountId", "277352717693"]
+        AssertDescription: Solo se despliega en la cuenta 277352717693 y en eu-west-1 (D6).
+
+Parameters:
+  PresupuestoCorreo:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    Description: >-
+      Correo que recibe los avisos del presupuesto. Vacío: no se crea el presupuesto. Se pasa al
+      desplegar; nunca va en git.
+  PresupuestoUsdMes:
+    Type: Number
+    Default: 60
+    MinValue: 1
+    Description: Importe mensual en USD. Solo avisa; no corta ni para nada.
+
+Conditions:
+  ConPresupuesto: !Not [!Equals [!Ref PresupuestoCorreo, ""]]
+
+Resources:
+  # ------------------------------------------------------------------ límite de permisos
+  # Techo de todos los roles /uonify/ de la CI (uonify-dev-cfn solo los crea con él). Un límite
+  # solo recorta: el Allow marca lo máximo, que es solo el bucket de artefactos de esta cuenta y
+  # ECR uonify-dev/api y /clips; cada bucket o repo nuevo de la CI lo añade el dueño aquí. Los
+  # Deny explícitos valen también frente a políticas de recurso que nombren al rol, que una
+  # denegación implícita del límite no frena. Sin Description: en IAM es inmutable y cambiarla
+  # reemplaza la política.
+  LimiteCi:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: uonify-dev-limite
+      Path: /uonify/
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: MaximoBucketDeArtefactos
+            Effect: Allow
+            Action: "s3:*"
+            Resource:
+              - !Sub "arn:${AWS::Partition}:s3:::uonify-dev-artefactos-${AWS::AccountId}-${AWS::Region}"
+              - !Sub "arn:${AWS::Partition}:s3:::uonify-dev-artefactos-${AWS::AccountId}-${AWS::Region}/*"
+            # El ARN de un bucket no lleva la cuenta: se fija aparte.
+            Condition:
+              StringEquals:
+                s3:ResourceAccount: !Ref "AWS::AccountId"
+          - Sid: MaximoEcrApiYClips
+            Effect: Allow
+            Action: "ecr:*"
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/uonify-dev/api"
+              - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/uonify-dev/clips"
+          - Sid: TokenEcr
+            Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: "*"
+          # Ningún rol de CI despliega ni toca la EC2, SSM, KMS, CloudFront (y su KVS), Lambda,
+          # CloudFormation, Secrets Manager ni CodeBuild. ebs: lectura directa de snapshots.
+          - Sid: DenegarServiciosDeControl
+            Effect: Deny
+            Action:
+              - "iam:*"
+              - sts:AssumeRole
+              - "ssm:*"
+              - "ec2:*"
+              - "ebs:*"
+              - "kms:*"
+              - "cloudfront:*"
+              - "cloudfront-keyvaluestore:*"
+              - "lambda:*"
+              - "cloudformation:*"
+              - "secretsmanager:*"
+              - "codebuild:*"
+            Resource: "*"
+          - Sid: DenegarEscrituraCloudTrail
+            Effect: Deny
+            Action:
+              - "cloudtrail:Add*"
+              - "cloudtrail:Create*"
+              - "cloudtrail:Delete*"
+              - "cloudtrail:Deregister*"
+              - "cloudtrail:Disable*"
+              - "cloudtrail:Enable*"
+              - "cloudtrail:Put*"
+              - "cloudtrail:Register*"
+              - "cloudtrail:Remove*"
+              - "cloudtrail:Restore*"
+              - "cloudtrail:Start*"
+              - "cloudtrail:Stop*"
+              - "cloudtrail:Update*"
+            Resource: "*"
+          # Ningún rol ensancha su acceso: ni políticas, ni ACL, ni bloqueo público, ni cifrado.
+          - Sid: DenegarCambiosDePoliticaS3
+            Effect: Deny
+            Action:
+              - s3:CreateBucket
+              - "s3:DeleteBucket*"
+              - "s3:PutBucket*"
+              - "s3:Put*Configuration"
+              - s3:PutAccountPublicAccessBlock
+              - s3:PutObjectAcl
+              - s3:PutObjectVersionAcl
+            Resource: "*"
+          # Ni borrar imágenes ni cambiar políticas, ciclo de vida, inmutabilidad o ajustes.
+          - Sid: DenegarCambiosDePoliticaEcr
+            Effect: Deny
+            Action:
+              - "ecr:Set*"
+              - "ecr:Create*"
+              - "ecr:Delete*"
+              - "ecr:Update*"
+              - ecr:BatchDeleteImage
+              - ecr:PutLifecyclePolicy
+              - ecr:PutRegistryPolicy
+              - "ecr:PutImageTagMutability*"
+              - "ecr:Put*Configuration"
+              - ecr:PutAccountSetting
+              - ecr:TagResource
+              - ecr:UntagResource
+              - ecr:ReplicateImage
+            Resource: "*"
+          - Sid: DenegarBucketDeCopias
+            Effect: Deny
+            Action: "s3:*"
+            Resource:
+              - !Sub "arn:${AWS::Partition}:s3:::uonify-dev-backups-${AWS::AccountId}-${AWS::Region}"
+              - !Sub "arn:${AWS::Partition}:s3:::uonify-dev-backups-${AWS::AccountId}-${AWS::Region}/*"
+          # Solo eu-west-1. ecr:GetAuthorizationToken es regional y no se exceptúa. Se exceptúa
+          # sts:GetCallerIdentity, que va al endpoint global y AWS no deja denegar.
+          - Sid: DenegarOtrasRegiones
+            Effect: Deny
+            NotAction: sts:GetCallerIdentity
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                aws:RequestedRegion: eu-west-1
+
+  # ------------------------------------------------------------------ rol de servicio de CloudFormation
+  # Ejecuta los change sets de ops/ci.yml. Va fuera de /uonify/ y sin el límite, que niega iam:*.
+  # Solo gestiona roles /uonify/uonify-dev-gha-* y el bucket de artefactos. Prefijo y no /uonify/*:
+  # el InstanceRole y el DlmRole de uonify-dev-backend también están en /uonify/ y no llevan límite.
+  # Quien opera un stack usa su rol de servicio aunque no tenga iam:PassRole. Por eso no se amplía:
+  # F1.2 y F1.6 llevan cada uno su propio rol, limitado a sus recursos. Regla: solo el dueño opera
+  # los stacks uonify-dev-ops-*; la identidad de despliegue de C3a, nunca.
+  RolCloudFormation:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: uonify-dev-cfn
+      Path: /
+      Description: Rol de servicio de CloudFormation para ops/ci.yml de Uonify DEV; no puede tocarse a sí mismo
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: uonify-dev-cfn
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Estas acciones llevan la clave iam:PermissionsBoundary: solo valen si el rol tiene
+              # (o recibe) uonify-dev-limite. En un rol sin límite la clave falta y no se permiten.
+              - Sid: RolesCiConLimite
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:UpdateRole
+                  - iam:UpdateRoleDescription
+                  - iam:PutRolePermissionsBoundary
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/uonify/uonify-dev-gha-*"
+                Condition:
+                  StringEquals:
+                    iam:PermissionsBoundary: !Ref LimiteCi
+              # Lectura y etiquetas: estas acciones no tienen esa clave.
+              - Sid: LeerYEtiquetarRolesCi
+                Effect: Allow
+                Action:
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:ListInstanceProfilesForRole
+                  - iam:ListRoleTags
+                  - iam:TagRole
+                  - iam:UntagRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/uonify/uonify-dev-gha-*"
+              # Solo el bucket de ci.yml, a nivel de bucket (el ARN no alcanza a sus objetos), y solo
+              # lo que usa la plantilla: ni ciclo de vida ni replicación, que se saltarían la
+              # escritura única, ni notificaciones. CloudFormation crea el bucket ya etiquetado, y
+              # eso pide s3:TagResource además de s3:CreateBucket (guía de S3, bucket-create-tag).
+              - Sid: BucketDeArtefactos
+                Effect: Allow
+                Action:
+                  - s3:CreateBucket
+                  - s3:DeleteBucket
+                  - s3:PutBucketOwnershipControls
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:PutEncryptionConfiguration
+                  - s3:PutBucketVersioning
+                  - s3:PutBucketTagging
+                  - s3:TagResource
+                  - s3:UntagResource
+                  - s3:PutBucketPolicy
+                  - s3:DeleteBucketPolicy
+                  - "s3:Get*"
+                  - "s3:List*"
+                Resource: !Sub "arn:${AWS::Partition}:s3:::uonify-dev-artefactos-${AWS::AccountId}-${AWS::Region}"
+              - Sid: NoTocarseNiElLimite
+                Effect: Deny
+                Action: "iam:*"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/uonify-dev-cfn"
+                  - !Ref LimiteCi
+              - Sid: NoQuitarElLimite
+                Effect: Deny
+                Action: iam:DeleteRolePermissionsBoundary
+                Resource: "*"
+
+  # ------------------------------------------------------------------ presupuesto (opcional)
+  # Solo avisos por correo: sin tope ni acción automática (los presupuestos sin acciones no se
+  # cobran). Filtra eu-west-1, donde está el DEV de Uonify y no el equipo (us-west-1); CloudFront
+  # y el bucket web (us-east-1) quedan fuera. Gasto bruto: no resta créditos.
+  Presupuesto:
+    Type: AWS::Budgets::Budget
+    Condition: ConPresupuesto
+    Properties:
+      Budget:
+        BudgetName: uonify-dev-eu-west-1
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref PresupuestoUsdMes
+          Unit: USD
+        CostFilters:
+          Region:
+            - eu-west-1
+        CostTypes:
+          IncludeCredit: false
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref PresupuestoCorreo
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref PresupuestoCorreo
+
+Outputs:
+  LimiteArn:
+    Description: Límite que llevan todos los roles /uonify/ de la CI; lo importa ops/ci.yml
+    Value: !Ref LimiteCi
+    Export:
+      Name: uonify-dev-limite-arn
+  RolCloudFormationArn:
+    Description: Valor de --role-arn en los change sets de ops/ci.yml
+    Value: !GetAtt RolCloudFormation.Arn

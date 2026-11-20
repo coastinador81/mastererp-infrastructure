@@ -1,0 +1,350 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Uonify DEV, CI en GitHub Actions (stack uonify-dev-ops-ci, eu-west-1): bucket de artefactos
+  (solo migraciones/, escritura única) y 3 roles OIDC que no despliegan.
+
+# ---------------------------------------------------------------------------------------------
+# F1.1 del diseño F1 (20-11-2026). Fusionar no despliega nada. Requiere ops/base.yml desplegado:
+# importa su salida uonify-dev-limite-arn, y por eso base no se puede borrar antes que este stack.
+# Lo crea el dueño una vez, con su sesión y su sí, desde un clon en dev, con el sha256 anotado y
+# el change set revisado por cibersegurity:
+#   aws cloudformation create-change-set --stack-name uonify-dev-ops-ci --change-set-type CREATE
+#     --change-set-name f1-1-ci --description "F1.1 ci.yml sha256 <sha256>"
+#     --template-body file://ops/ci.yml --role-arn arn:aws:iam::277352717693:role/uonify-dev-cfn
+#     --capabilities CAPABILITY_NAMED_IAM --region eu-west-1 --parameters <los 3 sub de la sonda
+#     F1.0 y UsuarioDuenoArn> --tags Key=Project,Value=uonify Key=Env,Value=dev
+#     Key=ManagedBy,Value=cloudformation
+# El rol de servicio queda ligado al stack y CloudFormation lo usa en toda operación posterior,
+# también si la lanza alguien sin iam:PassRole: solo el dueño opera este stack.
+# Tras borrar el stack, el bucket y su política siguen ahí: volver a crearlo pide un change set
+# IMPORT de los dos y después un UPDATE (vuelta atrás del plan de F1.1).
+# El límite uonify-dev-limite impide a estos roles desplegar o tocar la EC2, SSM, KMS,
+# CloudFront, Lambda, CloudFormation, Secrets Manager y CodeBuild. ECR uonify-dev/api y /clips
+# ya existen fuera de cualquier stack: su IMPORT es F1.2, no este stack.
+# C1a: la confianza exige actor_id 201381683 (cuenta uonify). Es deliberado: un push o un PR de
+# otra cuenta del equipo no obtiene credenciales de AWS y sus pasos con AWS fallan.
+# C1b: el sub lleva los IDs numéricos de la cuenta y del repo (formato inmutable, sonda F1.0), y
+# repository_id y repository_owner_id se exigen también aparte.
+# ---------------------------------------------------------------------------------------------
+
+Rules:
+  OnlyUonifyAccountInIreland:
+    Assertions:
+      - Assert: !And
+          - !Equals [!Ref "AWS::Region", eu-west-1]
+          - !Equals [!Ref "AWS::AccountId", "277352717693"]
+        AssertDescription: Solo se despliega en la cuenta 277352717693 y en eu-west-1 (D6).
+
+# IDs inmutables de GitHub: no cambian si se renombra el repo o la cuenta.
+Mappings:
+  GitHub:
+    Ids:
+      Propietario: "144081289"  # cuenta eticayservicios
+      Platform: "1434968316"    # eticayservicios/mastererp-platform
+      Database: "1434968443"    # eticayservicios/mastererp-database
+      ActorUonify: "201381683"  # cuenta uonify, la que empuja la CI de Uonify
+
+Parameters:
+  ProveedorOidcArn:
+    Type: String
+    Default: arn:aws:iam::277352717693:oidc-provider/token.actions.githubusercontent.com
+    AllowedValues:
+      - arn:aws:iam::277352717693:oidc-provider/token.actions.githubusercontent.com
+    Description: Proveedor OIDC de GitHub que ya existe en la cuenta (lo usan los workflows de platform). Fijado.
+  # Los 3 sub, sin valor por defecto, salen de la sonda F1.0: el del PR, observado; los de push a
+  # dev, deducidos de su rama. El patrón solo admite el formato inmutable con IDs (C1b).
+  SubPlatformPushDev:
+    Type: String
+    AllowedPattern: "^repo:eticayservicios@144081289/mastererp-platform@1434968316:ref:refs/heads/dev$"
+    Description: sub del token en un push a dev de mastererp-platform (sonda F1.0).
+  SubPlatformPullRequest:
+    Type: String
+    AllowedPattern: "^repo:eticayservicios@144081289/mastererp-platform@1434968316:pull_request$"
+    Description: sub del token en un PR de mastererp-platform (sonda F1.0).
+  SubDatabasePushDev:
+    Type: String
+    AllowedPattern: "^repo:eticayservicios@144081289/mastererp-database@1434968443:ref:refs/heads/dev$"
+    Description: sub del token en un push a dev de mastererp-database (sonda F1.0).
+  UsuarioDuenoArn:
+    Type: String
+    AllowedPattern: "^arn:aws:iam::277352717693:user/[A-Za-z0-9+=,.@_-]{1,64}$"
+    Description: >-
+      Usuario IAM del dueño, el único que borra objetos del bucket o le configura ciclo de vida o
+      replicación. Se pasa al desplegar (plan de F1.1); no va en git.
+
+Resources:
+  # ------------------------------------------------------------------ bucket de artefactos
+  # Solo migraciones/, escritura única: una clave escrita no se sustituye y solo el dueño borra.
+  # Un ciclo de vida borra aunque la política lo niegue y, tras su marcador de borrado,
+  # If-None-Match deja reescribir la clave: por eso ciclo de vida, replicación y Object Lock solo
+  # los configura el dueño, y no entra replicación. Hasta K, los administradores de la cuenta
+  # compartida aún pueden saltárselo (riesgo 4 del diseño F1). SSE-S3 y no KMS, porque el límite
+  # niega kms:* a los roles de la CI. Se conserva al borrar el stack (es evidencia), salvo si
+  # falla la creación.
+  BucketArtefactos:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "uonify-dev-artefactos-${AWS::AccountId}-${AWS::Region}"
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BlockedEncryptionTypes:
+              EncryptionType:
+                - SSE-C
+      VersioningConfiguration:
+        Status: Enabled
+
+  PoliticaBucketArtefactos:
+    Type: AWS::S3::BucketPolicy
+    # Se conserva con el bucket, para que siga siendo de escritura única tras borrar el stack.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref BucketArtefactos
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenegarSinTls
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt BucketArtefactos.Arn
+              - !Sub "${BucketArtefactos.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+          # Clave de condición s3:if-none-match (guía de S3, «Enforce conditional writes»). Sin la
+          # cabecera no se escribe; con ella, una clave que ya existe da 412. Bloquea también la
+          # subida por partes y CopyObject hacia el bucket: la CI usa put-object --if-none-match '*'.
+          - Sid: DenegarEscrituraSinIfNoneMatch
+            Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            Resource: !Sub "${BucketArtefactos.Arn}/*"
+            Condition:
+              "Null":
+                s3:if-none-match: "true"
+          - Sid: DenegarEscrituraFueraDeMigraciones
+            Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            NotResource: !Sub "${BucketArtefactos.Arn}/migraciones/*"
+          # ArnNotEquals con aws:PrincipalArn y no NotPrincipal, como pide IAM con límites.
+          - Sid: DenegarBorradosSalvoDueno
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - s3:DeleteObject
+              - s3:DeleteObjectVersion
+            Resource: !Sub "${BucketArtefactos.Arn}/*"
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !Ref UsuarioDuenoArn
+          # La replicación entrante crea versiones y marcadores de borrado sin pasar por PutObject.
+          - Sid: DenegarReplicacionEntrante
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - s3:ReplicateObject
+              - s3:ReplicateDelete
+              - s3:ReplicateTags
+            Resource: !Sub "${BucketArtefactos.Arn}/*"
+          # Solo el dueño, ni siquiera uonify-dev-cfn: la plantilla no los configura.
+          - Sid: DenegarCicloDeVidaSalvoDueno
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - s3:PutLifecycleConfiguration
+              - s3:PutReplicationConfiguration
+              - s3:PutBucketObjectLockConfiguration
+            Resource: !GetAtt BucketArtefactos.Arn
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !Ref UsuarioDuenoArn
+          # uonify-dev-cfn la necesita para actualizar el stack. Nadie queda fuera: la root de la
+          # cuenta siempre puede cambiar o borrar la política de su bucket (API PutBucketPolicy).
+          - Sid: DenegarCambioDePoliticaSalvoDuenoYCfn
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - s3:PutBucketPolicy
+              - s3:DeleteBucketPolicy
+              - s3:PutBucketVersioning
+            Resource: !GetAtt BucketArtefactos.Arn
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn:
+                  - !Ref UsuarioDuenoArn
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/uonify-dev-cfn"
+
+  # ------------------------------------------------------------------ roles OIDC de la CI
+  # Comunes: path /uonify/, límite uonify-dev-limite (importado de ops/base.yml) y sesiones de
+  # 1 h. Confianza: aud, sub, repository_id, repository_owner_id, job_workflow_ref exacto y
+  # actor_id. Ninguno despliega. Los que tocan el bucket esperan a su política y sus Deny.
+  RolLectura:
+    Type: AWS::IAM::Role
+    DependsOn: PoliticaBucketArtefactos
+    Properties:
+      RoleName: uonify-dev-gha-lectura
+      Path: /uonify/
+      PermissionsBoundary: !ImportValue uonify-dev-limite-arn
+      MaxSessionDuration: 3600
+      Description: CI de platform (uonify-backend-ci.yml, push a dev y PR); solo lee migraciones/
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: PushADev
+            Effect: Allow
+            Principal:
+              Federated: !Ref ProveedorOidcArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref SubPlatformPushDev
+                token.actions.githubusercontent.com:repository_id: !FindInMap [GitHub, Ids, Platform]
+                token.actions.githubusercontent.com:repository_owner_id: !FindInMap [GitHub, Ids, Propietario]
+                token.actions.githubusercontent.com:actor_id: !FindInMap [GitHub, Ids, ActorUonify]
+                token.actions.githubusercontent.com:job_workflow_ref: "eticayservicios/mastererp-platform/.github/workflows/uonify-backend-ci.yml@refs/heads/dev"
+          # PR del mismo repo: solo lectura. Su ref lleva el número del PR (refs/pull/<n>/merge).
+          - Sid: PullRequest
+            Effect: Allow
+            Principal:
+              Federated: !Ref ProveedorOidcArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref SubPlatformPullRequest
+                token.actions.githubusercontent.com:repository_id: !FindInMap [GitHub, Ids, Platform]
+                token.actions.githubusercontent.com:repository_owner_id: !FindInMap [GitHub, Ids, Propietario]
+                token.actions.githubusercontent.com:actor_id: !FindInMap [GitHub, Ids, ActorUonify]
+              StringLike:
+                token.actions.githubusercontent.com:job_workflow_ref: "eticayservicios/mastererp-platform/.github/workflows/uonify-backend-ci.yml@refs/pull/*/merge"
+      Policies:
+        - PolicyName: uonify-dev-gha-lectura
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: LeerMigraciones
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${BucketArtefactos.Arn}/migraciones/*"
+                Condition:
+                  StringEquals:
+                    s3:ResourceAccount: !Ref "AWS::AccountId"
+
+  RolBuild:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: uonify-dev-gha-build
+      Path: /uonify/
+      PermissionsBoundary: !ImportValue uonify-dev-limite-arn
+      MaxSessionDuration: 3600
+      Description: CI de platform (uonify-backend-ci.yml, solo push a dev); solo sube imágenes a uonify-dev/api y /clips
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: PushADev
+            Effect: Allow
+            Principal:
+              Federated: !Ref ProveedorOidcArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref SubPlatformPushDev
+                token.actions.githubusercontent.com:repository_id: !FindInMap [GitHub, Ids, Platform]
+                token.actions.githubusercontent.com:repository_owner_id: !FindInMap [GitHub, Ids, Propietario]
+                token.actions.githubusercontent.com:actor_id: !FindInMap [GitHub, Ids, ActorUonify]
+                token.actions.githubusercontent.com:job_workflow_ref: "eticayservicios/mastererp-platform/.github/workflows/uonify-backend-ci.yml@refs/heads/dev"
+      Policies:
+        - PolicyName: uonify-dev-gha-build
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: TokenEcr
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              # Mínimo de push de la guía de ECR, más DescribeImages para comparar el digest de
+              # git-<sha>. Sin borrar, sin políticas y sin tocar las etiquetas inmutables.
+              - Sid: SubirImagenes
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                  - ecr:BatchGetImage
+                  - ecr:DescribeImages
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/uonify-dev/api"
+                  - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/uonify-dev/clips"
+
+  RolMigraciones:
+    Type: AWS::IAM::Role
+    DependsOn: PoliticaBucketArtefactos
+    Properties:
+      RoleName: uonify-dev-gha-migraciones
+      Path: /uonify/
+      PermissionsBoundary: !ImportValue uonify-dev-limite-arn
+      MaxSessionDuration: 3600
+      Description: CI de database (uonify-migraciones-puente.yml, solo push a dev); sube y lee migraciones/
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: PushADev
+            Effect: Allow
+            Principal:
+              Federated: !Ref ProveedorOidcArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref SubDatabasePushDev
+                token.actions.githubusercontent.com:repository_id: !FindInMap [GitHub, Ids, Database]
+                token.actions.githubusercontent.com:repository_owner_id: !FindInMap [GitHub, Ids, Propietario]
+                token.actions.githubusercontent.com:actor_id: !FindInMap [GitHub, Ids, ActorUonify]
+                token.actions.githubusercontent.com:job_workflow_ref: "eticayservicios/mastererp-database/.github/workflows/uonify-migraciones-puente.yml@refs/heads/dev"
+      Policies:
+        - PolicyName: uonify-dev-gha-migraciones
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # La política del bucket exige If-None-Match: escribe claves nuevas, nunca sustituye.
+              - Sid: SubirYLeerMigraciones
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource: !Sub "${BucketArtefactos.Arn}/migraciones/*"
+                Condition:
+                  StringEquals:
+                    s3:ResourceAccount: !Ref "AWS::AccountId"
+
+Outputs:
+  BucketArtefactosNombre:
+    Value: !Ref BucketArtefactos
+  RolLecturaArn:
+    Description: role-to-assume del job migraciones de uonify-backend-ci.yml (push a dev y PR)
+    Value: !GetAtt RolLectura.Arn
+  RolBuildArn:
+    Description: role-to-assume del job imagen de uonify-backend-ci.yml (solo push a dev)
+    Value: !GetAtt RolBuild.Arn
+  RolMigracionesArn:
+    Description: role-to-assume del job publicar de uonify-migraciones-puente.yml
+    Value: !GetAtt RolMigraciones.Arn
