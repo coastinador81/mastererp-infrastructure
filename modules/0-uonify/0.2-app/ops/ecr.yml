@@ -1,0 +1,414 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Uonify DEV, repos ECR (stack uonify-dev-ops-ecr, eu-west-1): uonify-dev/api, /clips y /conv,
+  importados con Retain, con política de repositorio solo de Deny y ciclo de vida que nunca caduca
+  lo marcado desplegado-* o devorigin-* (el plan marca así lo que usa el host).
+
+# ---------------------------------------------------------------------------------------------
+# F1.2 del diseño F1 (21-11-2026). Fusionar no despliega nada. Los 3 repos existen desde el 07-11,
+# creados a mano (CLI) fuera de cualquier stack: este stack los adopta por IMPORT, sin recrearlos
+# ni tocar sus imágenes. Va aparte de ci.yml: límite de 500 líneas, el IMPORT aislado en su stack y
+# el rol de ci.yml (uonify-dev-cfn) sin permisos de ECR (base.yml no lo amplía).
+# Lo opera solo el dueño, con su sesión y su sí, desde un clon en dev, con el sha256 de esta
+# plantilla en --description y cada change set revisado por ciberseguridad (procedimiento:
+# F1.2-PLAN-ECR-20261121.json, que antes lo ensaya entero en un repo y un stack desechables).
+# SIN --role-arn: CloudFormation actúa con la sesión del dueño (sesión de acceso reenviado), así
+# que ECR ve como aws:PrincipalArn a UsuarioDuenoArn (el ensayo del plan lo prueba) y la política
+# no exceptúa ningún rol de servicio: un rol lo usaría cualquiera que pudiera operar el stack, sin
+# iam:PassRole. DescribeChangeSet no devuelve el rol: el plan lo busca en el CreateChangeSet de
+# CloudTrail. SIN --tags: el IMPORT no escribe nada en los repos. Nunca update-stack directo.
+#
+# Tres change sets, uno por fase y siempre con Fase y UsuarioDuenoArn. Fase no tiene valor por
+# defecto a propósito: un change set que la olvide falla, en vez de volver a Importar (que
+# borraría la política y el ciclo de vida).
+#   1. IMPORT, Fase=Importar: los 3 repos como están; ni política ni ciclo de vida.
+#      aws cloudformation create-change-set --stack-name uonify-dev-ops-ecr --change-set-type IMPORT
+#        --change-set-name f1-2-importar --description "F1.2 ecr.yml sha256 <sha256>"
+#        --template-body file://ops/ecr.yml --region eu-west-1 --resources-to-import <los 3, en el
+#        plan> --parameters ParameterKey=Fase,ParameterValue=Importar
+#        ParameterKey=UsuarioDuenoArn,ParameterValue=<get-caller-identity>
+#      Después: protección contra borrado y stack policy (Deny de Update:Replace y Update:Delete
+#      sobre RepoApi, RepoClips y RepoConv).
+#   2. UPDATE, Fase=Politica: añade RepositoryPolicyText (3 Modify, Replacement False).
+#   3. UPDATE, Fase=PoliticaYCiclo: añade LifecyclePolicy, con el mismo texto que la vista previa.
+# Sin Outputs a propósito: un IMPORT no admite añadirlos y nadie los importa (los ARN son fijos).
+#
+# El IMPORT no compara la plantilla con lo vivo y la deriva solo vigila lo declarado. Estas
+# propiedades copian lo que lee P0 (describe-repositories, list-tags-for-resource,
+# get-repository-policy y get-lifecycle-policy). Si P0 no coincide (otra mutabilidad, KMS,
+# escaneo al subir, etiquetas, exclusiones o una política ya puesta), PARAR: no se lanza el IMPORT
+# y se corrige esta plantilla por PR para que describa lo vivo. RepositoryName y
+# EncryptionConfiguration obligan a reemplazar el repo: no se cambian nunca.
+#
+# Política de repositorio (cada cambio, revisado por ciberseguridad):
+# - Solo Deny, con Principal "*" y ArnNotEquals sobre aws:PrincipalArn. Nunca un Allow: con
+#   Principal "*" abriría una vía alrededor del límite uonify-dev-limite.
+# - Nunca --force en set-repository-policy: es el seguro de ECR contra quedarse fuera. Si mira las
+#   condiciones lo dice T2 del plan; si no las mira, el seguro es probar antes en un repo desechable.
+# - Cambio de dueño, siempre en dos UPDATE y nunca en uno: (1) lo lanza el dueño actual con
+#   UsuarioDuenoSiguienteArn = el nuevo (la política exceptúa a los dos); (2) el nuevo, después de
+#   probar su ARN con la sonda T3 del plan en un repo desechable, lo lanza con UsuarioDuenoArn = él
+#   y sin siguiente. En un solo UPDATE, SetRepositoryPolicy (el manejador no pasa force) dejaría
+#   fuera a quien lo lanza. Un rol como dueño final (Identity Center o la identidad de despliegue
+#   de C3a) pide además ampliar por PR el patrón de UsuarioDuenoArn; ci.yml cambia el suyo aparte.
+# - Quitar RepositoryPolicyText o LifecyclePolicy de un repo los BORRA en ECR en el siguiente UPDATE.
+# - Salida de emergencia si el dueño queda fuera: root puede Set y DeleteRepositoryPolicy (P0 del
+#   plan comprueba que root tiene MFA y no tiene claves de acceso).
+# - Ninguna Lambda usa estos repos. Si alguna llegara a usarlos, su lectura va en su rol de
+#   ejecución (en la misma cuenta basta un lado), nunca aquí: Lambda añade sola su sentencia a la
+#   política del repo si quien crea la función puede Get y SetRepositoryPolicy, y el siguiente
+#   UPDATE la borraría (y la función quedaría en Failed).
+#
+# Vuelta atrás: Fase=Politica quita el ciclo de vida; Fase=Importar, también la política. Lo que
+# el ciclo de vida ya caducó no vuelve. Freno: si una vista previa con el ciclo de vida puesto
+# muestra una imagen de más, el dueño ejecuta al momento aws ecr delete-lifecycle-policy en ese
+# repo (o en los 3), porque ECR caduca en cualquier momento de las 24 h siguientes, y después
+# Fase=Politica, que lo reconcilia (el manejador ve que ya no está y sigue). Borrar el stack
+# (antes, quitar la protección) deja los repos tal como estén (Retain): para dejarlos como antes
+# de F1.2, primero Fase=Importar.
+# ---------------------------------------------------------------------------------------------
+
+Rules:
+  OnlyUonifyAccountInIreland:
+    Assertions:
+      - Assert: !And
+          - !Equals [!Ref "AWS::Region", eu-west-1]
+          - !Equals [!Ref "AWS::AccountId", "277352717693"]
+        AssertDescription: Solo se despliega en la cuenta 277352717693 y en eu-west-1 (D6).
+
+Parameters:
+  Fase:
+    Type: String
+    AllowedValues:
+      - Importar
+      - Politica
+      - PoliticaYCiclo
+    Description: >-
+      Importar: los 3 repos como están (change set IMPORT). Politica: añade la política de
+      repositorio. PoliticaYCiclo: añade además el ciclo de vida. Sin valor por defecto.
+  UsuarioDuenoArn:
+    Type: String
+    AllowedPattern: "^arn:aws:iam::277352717693:user/[A-Za-z0-9+=,.@_-]{1,64}$"
+    Description: >-
+      Usuario IAM del dueño, el mismo que UsuarioDuenoArn de uonify-dev-ops-ci: el único que borra
+      imágenes, configura y cambia la política (sube también gha-build, en api y clips), y la
+      identidad con la que CloudFormation opera este stack. Sale de get-caller-identity al ejecutar
+      (plan de F1.2); no va en git.
+  UsuarioDuenoSiguienteArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:iam::277352717693:(user|role)(/[A-Za-z0-9+=,.@_-]+)*/[A-Za-z0-9+=,.@_-]{1,64}$"
+    Description: >-
+      Solo en el paso 1 de un cambio de dueño: el usuario o el rol (ARN exacto, con su path) que lo
+      sustituirá, exceptuado junto a UsuarioDuenoArn. Vacío el resto del tiempo; F1.2 no lo pasa.
+
+Conditions:
+  ConPolitica: !Not [!Equals [!Ref Fase, Importar]]
+  ConCiclo: !Equals [!Ref Fase, PoliticaYCiclo]
+  ConSiguiente: !Not [!Equals [!Ref UsuarioDuenoSiguienteArn, ""]]
+
+Resources:
+  # ------------------------------------------------------------------ repos (comunes a los 3)
+  # - RepositoryName: el identificador del IMPORT. EncryptionConfiguration: createOnly, AES256 sin
+  #   KmsKey, como en describe-repositories; quitarla o cambiarla reemplazaría el repo.
+  # - ImageTagMutability y ScanOnPush, explícitos para que la deriva los vigile (C2b: IMMUTABLE).
+  #   Sin Tags ni exclusiones de inmutabilidad: P0 comprueba que no hay ninguna.
+  # - EmptyOnDelete: solo escritura; con Retain nunca se borra el repo. false, como seguro.
+  # - Retain en DeletionPolicy y UpdateReplacePolicy (no RetainExceptOnCreate): ni un borrado del
+  #   stack ni un reemplazo borran el repo.
+  # - Política. Dueño = UsuarioDuenoArn y, solo durante un cambio de dueño, también
+  #   UsuarioDuenoSiguienteArn. Subir capas y PutImage: el dueño y uonify-dev-gha-build (con su path;
+  #   en conv, solo el dueño). Importar por pull through cache y replicar: solo el dueño. Borrar y
+  #   archivar imágenes, configurar (ciclo de vida, mutabilidad, escaneo y etiquetas) y cambiar la
+  #   política: solo el dueño; root, solo cambiar o quitar la política (salida de emergencia).
+  #   Borrar el repo: nadie, ni el dueño (borrarlo exige quitar antes la política). Lecturas libres:
+  #   el host, REA, la CI y la lectura de CloudFormation las necesitan (T5 del plan prueba que leer
+  #   no exige ninguna acción negada). ECR no tiene clave de condición por etiqueta de imagen:
+  #   gha-build puede subir cualquier etiqueta, y F1.5b-F1.7 lo vigilan en CloudTrail.
+  # - Ciclo de vida (el mismo texto en los 3, JSON minificado, sha256 b053324f12c4ae0a…):
+  #   1 escudo desplegado-* y 2 escudo devorigin-*, por antigüedad (sinceImagePushed, 36500 días) y
+  #   nunca por recuento: con imageCountMoreThan, quien suba miles de imágenes con esas etiquetas
+  #   empuja fuera las reales. Un patrón por regla (dos patrones en una regla exigen los dos).
+  #   10, git-* conserva las 30 más recientes; 20, sin etiqueta, a los 14 días. Sin regla any: lo
+  #   demás no se toca. Prioridades 3-9 libres para escudos futuros. Antes de aplicarlo, el plan
+  #   marca desplegado-* cada digest que usa el host sin escudo (P4.1). Antes de cambiarlo: vista
+  #   previa con el texto exacto.
+  RepoApi:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: uonify-dev/api
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: false
+      EmptyOnDelete: false
+      RepositoryPolicyText: !If
+        - ConPolitica
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: DenegarSubidaSalvoDuenoYBuild
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:InitiateLayerUpload
+                - ecr:UploadLayerPart
+                - ecr:CompleteLayerUpload
+                - ecr:PutImage
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If
+                    - ConSiguiente
+                    - [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/uonify/uonify-dev-gha-build"]
+                    - [!Ref UsuarioDuenoArn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/uonify/uonify-dev-gha-build"]
+            - Sid: DenegarImportarYReplicarSalvoDueno
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:BatchImportUpstreamImage
+                - ecr:ReplicateImage
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If [ConSiguiente, [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn], !Ref UsuarioDuenoArn]
+            - Sid: DenegarBorradosYArchivoSalvoDueno
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:BatchDeleteImage
+                - ecr:ReplicateImageDelete
+                - ecr:UpdateImageStorageClass
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If [ConSiguiente, [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn], !Ref UsuarioDuenoArn]
+            - Sid: DenegarBorrarElRepoATodos
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:DeleteRepository
+              Resource: "*"
+            - Sid: DenegarConfiguracionSalvoDueno
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:PutLifecyclePolicy
+                - ecr:DeleteLifecyclePolicy
+                - ecr:PutImageTagMutability
+                - ecr:PutImageScanningConfiguration
+                - ecr:TagResource
+                - ecr:UntagResource
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If [ConSiguiente, [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn], !Ref UsuarioDuenoArn]
+            - Sid: DenegarCambioDePoliticaSalvoDuenoYRoot
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:SetRepositoryPolicy
+                - ecr:DeleteRepositoryPolicy
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If
+                    - ConSiguiente
+                    - [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"]
+                    - [!Ref UsuarioDuenoArn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"]
+        - !Ref AWS::NoValue
+      LifecyclePolicy: !If
+        - ConCiclo
+        - RegistryId: !Ref AWS::AccountId
+          LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"Escudo desplegado-*: nunca caduca; por antiguedad, no por recuento","selection":{"tagStatus":"tagged","tagPatternList":["desplegado-*"],"countType":"sinceImagePushed","countUnit":"days","countNumber":36500},"action":{"type":"expire"}},{"rulePriority":2,"description":"Escudo devorigin-*: imagenes del 07-11; por antiguedad, no por recuento","selection":{"tagStatus":"tagged","tagPatternList":["devorigin-*"],"countType":"sinceImagePushed","countUnit":"days","countNumber":36500},"action":{"type":"expire"}},{"rulePriority":10,"description":"git-* de la CI: conserva las 30 mas recientes","selection":{"tagStatus":"tagged","tagPatternList":["git-*"],"countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}},{"rulePriority":20,"description":"Sin etiqueta: caduca a los 14 dias de subirse","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":14},"action":{"type":"expire"}}]}'
+        - !Ref AWS::NoValue
+
+  # Igual que RepoApi: la misma política (gha-build sube a api y a clips) y el mismo ciclo de vida.
+  RepoClips:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: uonify-dev/clips
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: false
+      EmptyOnDelete: false
+      RepositoryPolicyText: !If
+        - ConPolitica
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: DenegarSubidaSalvoDuenoYBuild
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:InitiateLayerUpload
+                - ecr:UploadLayerPart
+                - ecr:CompleteLayerUpload
+                - ecr:PutImage
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If
+                    - ConSiguiente
+                    - [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/uonify/uonify-dev-gha-build"]
+                    - [!Ref UsuarioDuenoArn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/uonify/uonify-dev-gha-build"]
+            - Sid: DenegarImportarYReplicarSalvoDueno
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:BatchImportUpstreamImage
+                - ecr:ReplicateImage
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If [ConSiguiente, [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn], !Ref UsuarioDuenoArn]
+            - Sid: DenegarBorradosYArchivoSalvoDueno
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:BatchDeleteImage
+                - ecr:ReplicateImageDelete
+                - ecr:UpdateImageStorageClass
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If [ConSiguiente, [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn], !Ref UsuarioDuenoArn]
+            - Sid: DenegarBorrarElRepoATodos
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:DeleteRepository
+              Resource: "*"
+            - Sid: DenegarConfiguracionSalvoDueno
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:PutLifecyclePolicy
+                - ecr:DeleteLifecyclePolicy
+                - ecr:PutImageTagMutability
+                - ecr:PutImageScanningConfiguration
+                - ecr:TagResource
+                - ecr:UntagResource
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If [ConSiguiente, [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn], !Ref UsuarioDuenoArn]
+            - Sid: DenegarCambioDePoliticaSalvoDuenoYRoot
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:SetRepositoryPolicy
+                - ecr:DeleteRepositoryPolicy
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If
+                    - ConSiguiente
+                    - [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"]
+                    - [!Ref UsuarioDuenoArn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"]
+        - !Ref AWS::NoValue
+      LifecyclePolicy: !If
+        - ConCiclo
+        - RegistryId: !Ref AWS::AccountId
+          LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"Escudo desplegado-*: nunca caduca; por antiguedad, no por recuento","selection":{"tagStatus":"tagged","tagPatternList":["desplegado-*"],"countType":"sinceImagePushed","countUnit":"days","countNumber":36500},"action":{"type":"expire"}},{"rulePriority":2,"description":"Escudo devorigin-*: imagenes del 07-11; por antiguedad, no por recuento","selection":{"tagStatus":"tagged","tagPatternList":["devorigin-*"],"countType":"sinceImagePushed","countUnit":"days","countNumber":36500},"action":{"type":"expire"}},{"rulePriority":10,"description":"git-* de la CI: conserva las 30 mas recientes","selection":{"tagStatus":"tagged","tagPatternList":["git-*"],"countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}},{"rulePriority":20,"description":"Sin etiqueta: caduca a los 14 dias de subirse","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":14},"action":{"type":"expire"}}]}'
+        - !Ref AWS::NoValue
+
+  # conv: hoy nadie de la CI sube aquí (CONV se unifica después de F1.8), así que solo sube el dueño;
+  # el resto de la política, igual que en api. Su mutabilidad, cifrado y escaneo no se han leído
+  # nunca: P0 los confirma antes del IMPORT (si fuera MUTABLE, conv iría sin ciclo de vida hasta
+  # pasarlo a IMMUTABLE: mover una etiqueta deja sin etiqueta la imagen anterior). Mismo ciclo de
+  # vida: git-* queda inerte. Lo que corre en conv desde el 10-11 no es devorigin-*: lo protege la
+  # etiqueta desplegado-* que pone el plan (P4.1), no la regla 2.
+  RepoConv:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: uonify-dev/conv
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: false
+      EmptyOnDelete: false
+      RepositoryPolicyText: !If
+        - ConPolitica
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: DenegarSubidaSalvoDueno
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:InitiateLayerUpload
+                - ecr:UploadLayerPart
+                - ecr:CompleteLayerUpload
+                - ecr:PutImage
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If [ConSiguiente, [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn], !Ref UsuarioDuenoArn]
+            - Sid: DenegarImportarYReplicarSalvoDueno
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:BatchImportUpstreamImage
+                - ecr:ReplicateImage
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If [ConSiguiente, [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn], !Ref UsuarioDuenoArn]
+            - Sid: DenegarBorradosYArchivoSalvoDueno
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:BatchDeleteImage
+                - ecr:ReplicateImageDelete
+                - ecr:UpdateImageStorageClass
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If [ConSiguiente, [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn], !Ref UsuarioDuenoArn]
+            - Sid: DenegarBorrarElRepoATodos
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:DeleteRepository
+              Resource: "*"
+            - Sid: DenegarConfiguracionSalvoDueno
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:PutLifecyclePolicy
+                - ecr:DeleteLifecyclePolicy
+                - ecr:PutImageTagMutability
+                - ecr:PutImageScanningConfiguration
+                - ecr:TagResource
+                - ecr:UntagResource
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If [ConSiguiente, [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn], !Ref UsuarioDuenoArn]
+            - Sid: DenegarCambioDePoliticaSalvoDuenoYRoot
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - ecr:SetRepositoryPolicy
+                - ecr:DeleteRepositoryPolicy
+              Resource: "*"
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn: !If
+                    - ConSiguiente
+                    - [!Ref UsuarioDuenoArn, !Ref UsuarioDuenoSiguienteArn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"]
+                    - [!Ref UsuarioDuenoArn, !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"]
+        - !Ref AWS::NoValue
+      LifecyclePolicy: !If
+        - ConCiclo
+        - RegistryId: !Ref AWS::AccountId
+          LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"Escudo desplegado-*: nunca caduca; por antiguedad, no por recuento","selection":{"tagStatus":"tagged","tagPatternList":["desplegado-*"],"countType":"sinceImagePushed","countUnit":"days","countNumber":36500},"action":{"type":"expire"}},{"rulePriority":2,"description":"Escudo devorigin-*: imagenes del 07-11; por antiguedad, no por recuento","selection":{"tagStatus":"tagged","tagPatternList":["devorigin-*"],"countType":"sinceImagePushed","countUnit":"days","countNumber":36500},"action":{"type":"expire"}},{"rulePriority":10,"description":"git-* de la CI: conserva las 30 mas recientes","selection":{"tagStatus":"tagged","tagPatternList":["git-*"],"countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}},{"rulePriority":20,"description":"Sin etiqueta: caduca a los 14 dias de subirse","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":14},"action":{"type":"expire"}}]}'
+        - !Ref AWS::NoValue
