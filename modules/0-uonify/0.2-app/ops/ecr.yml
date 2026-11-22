@@ -16,7 +16,9 @@ Description: >-
 # que ECR ve como aws:PrincipalArn a UsuarioDuenoArn (el ensayo del plan lo prueba) y la política
 # no exceptúa ningún rol de servicio: un rol lo usaría cualquiera que pudiera operar el stack, sin
 # iam:PassRole. DescribeChangeSet no devuelve el rol: el plan lo busca en el CreateChangeSet de
-# CloudTrail. SIN --tags: el IMPORT no escribe nada en los repos. Nunca update-stack directo.
+# CloudTrail. SIN --tags: el IMPORT no añade etiquetas de usuario; CloudFormation puede poner
+# sus aws:cloudformation:* (lo enseña el ensayo, P1.14, y lo vigilan P3.5 y P3.7). Las 3
+# etiquetas vivas de cada repo van en su Tags (v5). Nunca update-stack directo.
 #
 # Tres change sets, uno por fase y siempre con Fase y UsuarioDuenoArn. Fase no tiene valor por
 # defecto a propósito: un change set que la olvide falla, en vez de volver a Importar (que
@@ -39,6 +41,11 @@ Description: >-
 # escaneo al subir, etiquetas, exclusiones o una política ya puesta), PARAR: no se lanza el IMPORT
 # y se corrige esta plantilla por PR para que describa lo vivo. RepositoryName y
 # EncryptionConfiguration obligan a reemplazar el repo: no se cambian nunca.
+# v5 (22-11-2026): el bloque A leyó en los 3 repos scanOnPush true y las etiquetas Env=dev,
+# Project=uonify y ManagedBy=cli; esta plantilla las copia tal cual. Con false y sin Tags (v4),
+# el primer UPDATE habría apagado el escaneo al subir y quitado las 3 etiquetas: el manejador
+# publicado (archivado) escribe ScanOnPush y quita las que no se declaran. Cambiar ManagedBy,
+# en otro change set.
 #
 # Política de repositorio (cada cambio, revisado por ciberseguridad):
 # - Solo Deny, con Principal "*" y ArnNotEquals sobre aws:PrincipalArn. Nunca un Allow: con
@@ -111,8 +118,9 @@ Resources:
   # ------------------------------------------------------------------ repos (comunes a los 3)
   # - RepositoryName: el identificador del IMPORT. EncryptionConfiguration: createOnly, AES256 sin
   #   KmsKey, como en describe-repositories; quitarla o cambiarla reemplazaría el repo.
-  # - ImageTagMutability y ScanOnPush, explícitos para que la deriva los vigile (C2b: IMMUTABLE).
-  #   Sin Tags ni exclusiones de inmutabilidad: P0 comprueba que no hay ninguna.
+  # - ImageTagMutability, ScanOnPush y Tags, explícitos para que la deriva los vigile (C2b:
+  #   IMMUTABLE). ScanOnPush true y las 3 Tags, tal como están en la cuenta (P0.4, P0.6 y P0.6b).
+  #   Sin exclusiones de inmutabilidad: P0 comprueba que no hay ninguna.
   # - EmptyOnDelete: solo escritura; con Retain nunca se borra el repo. false, como seguro.
   # - Retain en DeletionPolicy y UpdateReplacePolicy (no RetainExceptOnCreate): ni un borrado del
   #   stack ni un reemplazo borran el repo.
@@ -143,8 +151,15 @@ Resources:
         EncryptionType: AES256
       ImageTagMutability: IMMUTABLE
       ImageScanningConfiguration:
-        ScanOnPush: false
+        ScanOnPush: true
       EmptyOnDelete: false
+      Tags:
+        - Key: Env
+          Value: dev
+        - Key: Project
+          Value: uonify
+        - Key: ManagedBy
+          Value: cli
       RepositoryPolicyText: !If
         - ConPolitica
         - Version: "2012-10-17"
@@ -236,8 +251,15 @@ Resources:
         EncryptionType: AES256
       ImageTagMutability: IMMUTABLE
       ImageScanningConfiguration:
-        ScanOnPush: false
+        ScanOnPush: true
       EmptyOnDelete: false
+      Tags:
+        - Key: Env
+          Value: dev
+        - Key: Project
+          Value: uonify
+        - Key: ManagedBy
+          Value: cli
       RepositoryPolicyText: !If
         - ConPolitica
         - Version: "2012-10-17"
@@ -319,8 +341,8 @@ Resources:
         - !Ref AWS::NoValue
 
   # conv: hoy nadie de la CI sube aquí (CONV se unifica después de F1.8), así que solo sube el dueño;
-  # el resto de la política, igual que en api. Su mutabilidad, cifrado y escaneo no se han leído
-  # nunca: P0 los confirma antes del IMPORT (si fuera MUTABLE, conv iría sin ciclo de vida hasta
+  # el resto de la política, igual que en api. Su mutabilidad, cifrado y escaneo se leyeron el
+  # 22-11 (P0.4): P0 los confirma antes del IMPORT (si fuera MUTABLE, conv iría sin ciclo de vida hasta
   # pasarlo a IMMUTABLE: mover una etiqueta deja sin etiqueta la imagen anterior). Mismo ciclo de
   # vida: git-* queda inerte. Lo que corre en conv desde el 10-11 no es devorigin-*: lo protege la
   # etiqueta desplegado-* que pone el plan (P4.1), no la regla 2.
@@ -334,8 +356,15 @@ Resources:
         EncryptionType: AES256
       ImageTagMutability: IMMUTABLE
       ImageScanningConfiguration:
-        ScanOnPush: false
+        ScanOnPush: true
       EmptyOnDelete: false
+      Tags:
+        - Key: Env
+          Value: dev
+        - Key: Project
+          Value: uonify
+        - Key: ManagedBy
+          Value: cli
       RepositoryPolicyText: !If
         - ConPolitica
         - Version: "2012-10-17"
