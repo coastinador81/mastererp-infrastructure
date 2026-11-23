@@ -46,6 +46,17 @@
           ]
         },
         "VersioningConfiguration": { "Status": "Enabled" },
+        "CorsConfiguration": {
+          "CorsRules": [
+            {
+              "AllowedHeaders": ["*"],
+              "AllowedMethods": ["POST"],
+              "AllowedOrigins": [{"Fn::Sub": "https://${FrontendDomainName}"}, "http://localhost:8081"],
+              "ExposedHeaders": ["ETag"],
+              "MaxAge": 300
+            }
+          ]
+        },
         "Tags": [
           { "Key": "Project", "Value": "MasterERP" },
           { "Key": "Environment", "Value": { "Ref": "Environment" } },

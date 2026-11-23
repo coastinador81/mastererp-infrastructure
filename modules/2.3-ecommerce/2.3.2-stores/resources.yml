@@ -46,6 +46,12 @@
     },
     "StorefrontCognitoClientId": {
       "Type": "String"
+    },
+    "StorefrontMediaBucket": {
+      "Type": "String"
+    },
+    "StorefrontMediaPublicBase": {
+      "Type": "String"
     }
   },
   "Resources": {
@@ -129,6 +135,21 @@
                 }
               ]
             }
+          },
+          {
+            "PolicyName": "StorefrontMedia",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:PutObject",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::${StorefrontMediaBucket}/storefront-media/*"
+                  }
+                }
+              ]
+            }
           }
         ]
       }
@@ -185,6 +206,12 @@
             },
             "STOREFRONT_COGNITO_CLIENT_ID": {
               "Ref": "StorefrontCognitoClientId"
+            },
+            "STOREFRONT_MEDIA_BUCKET": {
+              "Ref": "StorefrontMediaBucket"
+            },
+            "STOREFRONT_MEDIA_PUBLIC_BASE": {
+              "Ref": "StorefrontMediaPublicBase"
             }
           }
         }
@@ -410,6 +437,16 @@
             ]
           ]
         }
+      }
+    },
+    "StoreLogoUploadRequestRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "RouteKey": "POST /v1/companies/{company_id}/stores/{store_id}/logo/upload-request",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]}
       }
     },
     "StoreCustomerInvitationRoute": {

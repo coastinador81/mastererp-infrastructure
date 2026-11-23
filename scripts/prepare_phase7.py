@@ -61,7 +61,9 @@ def environment(profile, bucket):
             "PrivateSubnetIds": ",".join(config["VpcConfig"]["SubnetIds"]),
             "SecurityGroupIds": ",".join(config["VpcConfig"]["SecurityGroupIds"]),
             "CognitoIssuer": values["COGNITO_ISSUER"],
-            "CognitoClientId": values["COGNITO_APP_CLIENT_ID"]}
+            "CognitoClientId": values["COGNITO_APP_CLIENT_ID"],
+            "StorefrontMediaBucket": f"mastererp-dev-storefront-web-{ACCOUNT}-{REGION}",
+            "StorefrontMediaPublicBase": "https://tienda-dev.uonify.com"}
 
 
 def ensure_additive(profile, stack, template):
