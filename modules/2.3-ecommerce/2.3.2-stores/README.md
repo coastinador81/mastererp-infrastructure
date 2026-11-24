@@ -30,3 +30,17 @@ Validaciones: estructura local mediante scripts/validate_structure.py. Pendiente
 El autocompletado de direcciones usa el Lambda `mastererp-${Environment}-address-geocoder`, fuera de la VPC del backend relacional. El Lambda consulta el Place Index de AWS Location configurado mediante `AddressPlaceIndexArn` (DEV: `us-east-1`) y la ruta protegida `GET /v1/storefront/address-suggestions` apunta a su integración API Gateway. El Lambda principal de E-commerce no realiza llamadas directas a proveedores de geocodificación.
 
 El Place Index es regional y se administra fuera del stack `us-west-1`; el stack solo recibe su ARN como parámetro. No guardar textos de búsqueda; solo persistir la dirección/coordenadas cuando el cliente la seleccione.
+
+## Publicación de métodos en Storefront
+
+Transportes es el catálogo global de métodos. E-commerce publica las combinaciones `tienda + método + nodo` en `ventas_digitales.tienda_metodos_entrega`; Storefront solo consume `GET /v1/storefront/delivery-methods` para el nodo seleccionado. No existe un método Delivery implícito en frontend.
+
+La respuesta vacía (`{"items":[]}`) significa que no hay una asignación válida para el `domain` y `node_id` solicitados en el tenant de la sesión. Revisar en E-commerce que la combinación esté habilitada y guardada para ese nodo; activar un método global en Transportes por sí solo no lo publica.
+
+La creación del pedido mantiene las validaciones operativas (nodo activo, capacidad y ubicación cuando corresponda). No duplicar esas validaciones en la consulta de publicación.
+
+## Estado DEV 2026-11-24
+
+- Migración SQL aplicada: `9c2e5a2` (`metodos_entrega_publicos`).
+- Storefront sin fallback Delivery: `8acbafc`.
+- La consulta directa del nodo `f427c28a-3e9f-57c1-b2fa-670311389ea0` todavía devuelve `items: []`; queda pendiente revisar los registros de `tienda_metodos_entrega` en DEV para ese `tenant_id`, `store_id` y nodo. No borrar el geocoder manual hasta completar su adopción por CloudFormation.
