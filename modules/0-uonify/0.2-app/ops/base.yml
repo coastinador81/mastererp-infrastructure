@@ -49,10 +49,11 @@ Resources:
   # Techo de todos los roles /uonify/ de la CI (uonify-dev-cfn solo los crea con él). Un límite
   # solo recorta: el Allow marca lo máximo, que es el bucket de artefactos de esta cuenta, ECR
   # uonify-dev/api y /clips y, para uonify-dev-gha-montaje (F2), el motor, el cubo de medida, la
-  # función de pruebas y sus logs; cada bucket, repo o función nueva de la CI lo añade el dueño
-  # aquí. Los otros roles no ganan nada: sus políticas no piden lo de F2. Los Deny explícitos
-  # valen también frente a políticas de recurso que nombren al rol, que una denegación implícita
-  # del límite no frena. Sin Description: en IAM es inmutable y cambiarla reemplaza la política.
+  # función de pruebas, sus logs y la clave de KMS de Lambda, solo a través de Lambda; cada bucket,
+  # repo o función nueva de la CI lo añade el dueño aquí. Los otros roles no ganan nada: sus
+  # políticas no piden lo de F2. Los Deny explícitos valen también frente a políticas de recurso
+  # que nombren al rol, que una denegación implícita del límite no frena. Sin Description: en IAM
+  # es inmutable y cambiarla reemplaza la política.
   LimiteCi:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -127,8 +128,28 @@ Resources:
             Resource:
               - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/uonify-dev-montaje-medida"
               - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/uonify-dev-montaje-medida:*"
-          # Ningún rol de CI despliega ni toca la EC2, SSM, KMS, CloudFront (y su KVS),
-          # CloudFormation, Secrets Manager ni CodeBuild. ebs: lectura directa de snapshots.
+          # KMS solo a través de Lambda (F2, 24-11-2026). Al cambiar el código de la función, Lambda
+          # llama a KMS con la sesión de quien llama (sesión de acceso reenviado) sobre la clave con
+          # que cifra la imagen optimizada. Va la ARN exacta del error del 24-11, cuando "kms:*" cortó
+          # DescribeKey en UpdateFunctionCode: sin KMSKeyArn, casi seguro la que AWS administra para
+          # Lambda en esta cuenta y región (alias aws/lambda), sin comprobar aún en AWS. Esa clave y
+          # nada más; las mismas 6 acciones en ci.yml.
+          - Sid: MaximoKmsViaLambda
+            Effect: Allow
+            Action:
+              - kms:DescribeKey
+              - kms:CreateGrant
+              - kms:Decrypt
+              - kms:Encrypt
+              - kms:GenerateDataKey
+              - kms:GenerateDataKeyWithoutPlaintext
+            Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/2646b1a4-4558-45e9-ab45-516d99706432"
+            Condition:
+              StringEquals:
+                kms:ViaService: !Sub "lambda.${AWS::Region}.amazonaws.com"
+                kms:CallerAccount: !Ref "AWS::AccountId"
+          # Ningún rol de CI despliega ni toca la EC2, SSM, CloudFront (y su KVS), CloudFormation,
+          # Secrets Manager ni CodeBuild. ebs: lectura directa de snapshots. KMS va justo debajo.
           - Sid: DenegarServiciosDeControl
             Effect: Deny
             Action:
@@ -137,13 +158,30 @@ Resources:
               - "ssm:*"
               - "ec2:*"
               - "ebs:*"
-              - "kms:*"
               - "cloudfront:*"
               - "cloudfront-keyvaluestore:*"
               - "cloudformation:*"
               - "secretsmanager:*"
               - "codebuild:*"
             Resource: "*"
+          # KMS negado salvo lo que Lambda pide en esta región y sobre su clave. kms:ViaService solo
+          # existe cuando un servicio llama en nombre del rol: en una llamada directa falta, el
+          # operador negado da true y se niega; por otro servicio (S3, SSM, EC2...), también. Va sola
+          # en su bloque: con kms:CallerAccount al lado (AND), este Deny no negaría nada. Dos Deny
+          # explícitos y no solo el Allow de arriba: valen también frente a una política de clave
+          # abierta a la cuenta (Principal "*"), que la denegación implícita del límite no frena. A
+          # través de Lambda y sobre su clave no cortan nada: ahí lo limita la política de la clave.
+          - Sid: DenegarKmsSalvoViaLambda
+            Effect: Deny
+            Action: "kms:*"
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                kms:ViaService: !Sub "lambda.${AWS::Region}.amazonaws.com"
+          - Sid: DenegarKmsFueraDeLaClaveDeLambda
+            Effect: Deny
+            Action: "kms:*"
+            NotResource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/2646b1a4-4558-45e9-ab45-516d99706432"
           # Lambda sigue negada entera salvo las 5 acciones de MaximoFuncionDeMedida en esa función:
           # ni otras funciones ni capas, y en ella ni borrar, permisos, URL, alias, versiones,
           # concurrencia ni etiquetas. Antes era "lambda:*" en DenegarServiciosDeControl.
