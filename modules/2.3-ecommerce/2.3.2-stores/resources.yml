@@ -53,9 +53,9 @@
     "StorefrontMediaPublicBase": {
       "Type": "String"
     }
-    ,"AddressPlaceIndexName": {
+    ,"AddressPlaceIndexArn": {
       "Type": "String",
-      "Default": "mastererp-dev-address-index"
+      "Default": "arn:aws:geo:us-east-1:277352717693:place-index/mastererp-dev-address-index"
     }
   },
   "Resources": {
@@ -229,18 +229,14 @@
       "Type": "AWS::IAM::Role",
       "Properties": {
         "AssumeRolePolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}]},
-        "Policies": [{"PolicyName": "LogsAndPlaces", "PolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["logs:CreateLogStream", "logs:PutLogEvents"], "Resource": {"Fn::GetAtt": ["AddressGeocoderLogs", "Arn"]}}, {"Effect": "Allow", "Action": "geo:SearchPlaceIndexForText", "Resource": {"Fn::GetAtt": ["AddressPlaceIndex", "Arn"]}}]}}]
+        "Policies": [{"PolicyName": "LogsAndPlaces", "PolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["logs:CreateLogStream", "logs:PutLogEvents"], "Resource": {"Fn::GetAtt": ["AddressGeocoderLogs", "Arn"]}}, {"Effect": "Allow", "Action": "geo:SearchPlaceIndexForText", "Resource": {"Ref": "AddressPlaceIndexArn"}}]}}]
       }
-    },
-    "AddressPlaceIndex": {
-      "Type": "AWS::Location::PlaceIndex",
-      "Properties": {"DataSource": "Esri", "DataSourceConfiguration": {"IntendedUse": "SingleUse"}, "Description": "MasterERP address autocomplete", "IndexName": {"Ref": "AddressPlaceIndexName"}}
     },
     "AddressGeocoderFunction": {
       "Type": "AWS::Lambda::Function",
       "Properties": {
         "FunctionName": {"Fn::Sub": "mastererp-${Environment}-address-geocoder"}, "Runtime": "python3.12", "Architectures": ["arm64"], "Handler": "index.handler", "MemorySize": 256, "Timeout": 12, "Role": {"Fn::GetAtt": ["AddressGeocoderRole", "Arn"]},
-        "Environment": {"Variables": {"PLACE_INDEX_NAME": {"Ref": "AddressPlaceIndex"}, "LOCATION_REGION": {"Ref": "AWS::Region"}}},
+        "Environment": {"Variables": {"PLACE_INDEX_NAME": "mastererp-dev-address-index", "LOCATION_REGION": "us-east-1"}},
         "Code": {"ZipFile": "import boto3,json,os\nplaces=boto3.client('location',region_name=os.environ.get('LOCATION_REGION','us-east-1'))\ndef handler(event,context):\n q=(event.get('queryStringParameters') or {}).get('q','').strip()\n if not 3<=len(q)<=160:return out(400,{'error':{'code':'invalid_request','message':'Address query must contain between 3 and 160 characters'}})\n try:r=places.search_place_index_for_text(IndexName=os.environ['PLACE_INDEX_NAME'],Text=q,MaxResults=5,Language='es')\n except Exception:return out(502,{'error':{'code':'geocoding_unavailable','message':'Address suggestions are temporarily unavailable'}})\n items=[]\n for x in r.get('Results',[]):\n  p=x.get('Place',{});g=p.get('Geometry',{}).get('Point',[])\n  if p.get('Label') and len(g)>=2:items.append({'display_name':p['Label'][:500],'latitude':float(g[1]),'longitude':float(g[0])})\n return out(200,{'items':items})\ndef out(s,b):return {'statusCode':s,'headers':{'Content-Type':'application/json','Cache-Control':'no-store'},'body':json.dumps(b)}\n"}
       }
     },
