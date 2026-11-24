@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Uonify DEV, motor de montaje F2 (stack uonify-dev-recursos, eu-west-1): repo ECR
-  uonify-dev-montaje/motor, cubo de medida, grupo de logs, rol de ejecución y, con MotorDigest, la
-  función de pruebas uonify-dev-montaje-medida.
+  uonify-dev-montaje/motor, cubo de medida, grupo de logs, rol de ejecución, red privada sin salida
+  y, con MotorDigest, la función de pruebas uonify-dev-montaje-medida dentro de esa red.
 
 # ---------------------------------------------------------------------------------------------
 # F2, paso 2 del plan (24-11-2026; D-MONTAJE-F2-ARRANQUE-20261124). Fusionar no despliega nada.
@@ -26,7 +26,10 @@ Description: >-
 #   (en el paso 6 sube la memoria a 10.240 MB y anota el tope si la cuenta no deja). Un UPDATE de
 #   este stack que toque la función puede devolverla a lo de aquí; la CI lo vuelve a ajustar.
 # - Solo vídeos sintéticos (decisión 3, D-MONTAJE-F2-DECISIONES-3-4-20261124): ni datos de clientes
-#   ni la api, la base o el producto. Sin VPC en F2 (D-MONTAJE-F2-ARRANQUE-20261124, c).
+#   ni la api, la base o el producto.
+# - Red privada sin salida desde el 24-11 (D-MONTAJE-F2-ARRANQUE-20261124, c): Lambda no deja al
+#   lanzador quitar la red al hijo con seccomp, así que la quita la red, con el DNS filtrado (ver
+#   «red privada» y «filtro DNS»).
 # ---------------------------------------------------------------------------------------------
 
 Rules:
@@ -154,14 +157,23 @@ Resources:
   # ------------------------------------------------------------------ rol de ejecución
   # En /uonify/ y sin el límite uonify-dev-limite, que no admite escribir logs (como el
   # InstanceRole del host). No empieza por uonify-dev-gha-, así que uonify-dev-cfn no lo toca.
-  # Solo escribe en su grupo y lee el motor. Sin S3, como pide el plan (paso 2): la función baja y
-  # sube por URL que firma la CI (paso 9), así que sus credenciales no alcanzan el cubo.
+  # Escribe en su grupo y lee el motor. Sin S3, como pide el plan (paso 2): la función baja y sube
+  # por URL que firma la CI (paso 9), así que sus credenciales no alcanzan el cubo.
+  # Red privada (24-11): SusEniEnLaRed, las 6 acciones de EC2 con que Lambda crea y borra sus ENI
+  # (lambda/latest/dg/configuration-vpc.html), en línea: AWSLambdaVPCAccessExecutionRole daría además
+  # logs en "*". El código de la función también recibe esos permisos de EC2: DenegarEc2AlCodigo se
+  # los quita con lambda:SourceFunctionArn, la clave de las llamadas hechas con las credenciales de la
+  # función; las de Lambda para sus ENI no la llevan (permissions-source-function-arn.html).
+  # RetainExceptOnCreate: Lambda borra sus ENI con este rol; si el rol se borrara antes, quedarían
+  # ENI huérfanas en las subredes (configuration-vpc.html).
   RolEjecucion:
     Type: AWS::IAM::Role
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
     Properties:
       RoleName: uonify-dev-montaje-medida-ejecucion
       Path: /uonify/
-      Description: Rol de ejecución de la función de pruebas uonify-dev-montaje-medida (F2); sus logs y leer el motor
+      Description: Rol de ejecución de la función de pruebas uonify-dev-montaje-medida (F2); sus logs, leer el motor y sus ENI en la red privada
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -186,14 +198,243 @@ Resources:
                   - ecr:BatchGetImage
                   - ecr:GetDownloadUrlForLayer
                 Resource: !GetAtt RepoMotor.Arn
+              - Sid: SusEniEnLaRed
+                Effect: Allow
+                Action:
+                  - ec2:CreateNetworkInterface
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DescribeSubnets
+                  - ec2:DeleteNetworkInterface
+                  - ec2:AssignPrivateIpAddresses
+                  - ec2:UnassignPrivateIpAddresses
+                Resource: "*"
+              - Sid: DenegarEc2AlCodigo
+                Effect: Deny
+                Action: "ec2:*"
+                Resource: "*"
+                Condition:
+                  ArnEquals:
+                    lambda:SourceFunctionArn: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:uonify-dev-montaje-medida"
+
+  # ------------------------------------------------------------------ red privada sin salida
+  # Decisión (c) de D-MONTAJE-F2-ARRANQUE-20261124, sin volver a preguntar: el primer ping en Lambda
+  # (run 45480767540) dio «sin filtro: prctl errno 1». Lambda no deja poner no_new_privs ni el
+  # filtro seccomp, así que la red del hijo de FilmCraft la quita esta red:
+  # - 2 subredes privadas en 2 zonas, cada una con su tabla y ninguna AWS::EC2::Route: ni puerta de
+  #   internet ni NAT, solo la ruta local y la que pone el endpoint de S3;
+  # - el endpoint de pasarela de S3, para las URL firmadas del paso 9. Su política solo deja leer,
+  #   escribir y listar el cubo de medida: sin ella, la pasarela llegaría a cualquier cubo de
+  #   eu-west-1, también a uno ajeno con una URL firmada ajena;
+  # - el grupo de seguridad: sin entrada y, de salida, solo TCP 443 (por qué, en el grupo);
+  # - el filtro DNS: el DNS de la VPC (Route 53 Resolver) resuelve nombres públicos y ningún grupo lo
+  #   filtra (vpc/latest/userguide/security-group-rules.html); con el filtro, solo resuelve S3.
+  # No se cierra el loopback del entorno de Lambda (su Runtime API), que no pasa por la VPC.
+  # Toda la red lleva RetainExceptOnCreate: si el UPDATE que la crea falla, CloudFormation la borra
+  # al volver atrás; después, quitarla del stack o borrarlo la conserva, porque Lambda tarda hasta
+  # 20 min en borrar sus ENI, que bloquearían el borrado de subredes y grupo. Coste: unos 0,01 USD al
+  # mes, del filtro DNS (sin NAT ni endpoints de interfaz; el de pasarela no se cobra,
+  # privatelink/vpc-endpoints-s3.html).
+  RedPrivada:
+    Type: AWS::EC2::VPC
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      CidrBlock: 10.78.0.0/24
+      # Con los DNS de Amazon, el endpoint de pasarela pide las dos (vpc-endpoints-s3.html).
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: uonify-dev-montaje-medida
+
+  SubredA:
+    Type: AWS::EC2::Subnet
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      VpcId: !Ref RedPrivada
+      CidrBlock: 10.78.0.0/26
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: uonify-dev-montaje-medida-a
+
+  SubredB:
+    Type: AWS::EC2::Subnet
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      VpcId: !Ref RedPrivada
+      CidrBlock: 10.78.0.64/26
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: uonify-dev-montaje-medida-b
+
+  TablaRutasA:
+    Type: AWS::EC2::RouteTable
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      VpcId: !Ref RedPrivada
+      Tags:
+        - Key: Name
+          Value: uonify-dev-montaje-medida-a
+
+  TablaRutasB:
+    Type: AWS::EC2::RouteTable
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      VpcId: !Ref RedPrivada
+      Tags:
+        - Key: Name
+          Value: uonify-dev-montaje-medida-b
+
+  AsociacionRutasA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      SubnetId: !Ref SubredA
+      RouteTableId: !Ref TablaRutasA
+
+  AsociacionRutasB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      SubnetId: !Ref SubredB
+      RouteTableId: !Ref TablaRutasB
+
+  # Pone en las 2 tablas la ruta a la prefix list de S3 de eu-west-1. Su política es lo que firma la
+  # CI (ObjetosDelCuboDeMedida y ListarElCuboDeMedida de ops/ci.yml), solo en este cubo y en esta
+  # cuenta. Un cambio de la política tarda unos minutos en valer.
+  EndpointS3:
+    Type: AWS::EC2::VPCEndpoint
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      VpcId: !Ref RedPrivada
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      VpcEndpointType: Gateway
+      RouteTableIds:
+        - !Ref TablaRutasA
+        - !Ref TablaRutasB
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SoloElCuboDeMedida
+            Effect: Allow
+            Principal: "*"
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:ListBucket
+            Resource:
+              - !GetAtt CuboMedida.Arn
+              - !Sub "${CuboMedida.Arn}/*"
+            Condition:
+              StringEquals:
+                s3:ResourceAccount: !Ref "AWS::AccountId"
+      Tags:
+        - Key: Name
+          Value: uonify-dev-montaje-medida-s3
+
+  # Sin entrada. De salida basta TCP 443 a 0.0.0.0/0: sin ruta por defecto, lo único que alcanza
+  # fuera de la VPC es S3 por la pasarela, y la política del endpoint lo deja en el cubo de medida.
+  # Acotarlo a la prefix list de S3 no cambia hoy lo que llega (los cubos comparten sus IP: solo la
+  # política los distingue), y CloudFormation no da su id: AWS::EC2::VPCEndpoint no lo devuelve. Sin
+  # recursos a medida, habría que fijar el pl-… en la plantilla o pasarlo como parámetro desde el
+  # guion (aws ec2 describe-managed-prefix-lists). Hará falta el día que estas tablas tengan NAT.
+  GrupoSeguridad:
+    Type: AWS::EC2::SecurityGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      GroupName: uonify-dev-montaje-medida
+      # Solo al crear (cambiarla reemplaza el grupo) y solo en ASCII, así que no repite las reglas.
+      GroupDescription: uonify-dev-montaje-medida (F2), red privada sin salida; reglas en resources.yml
+      VpcId: !Ref RedPrivada
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: HTTPS; sin ruta por defecto solo llega a S3 por el endpoint de pasarela
+      Tags:
+        - Key: Name
+          Value: uonify-dev-montaje-medida
+
+  # ------------------------------------------------------------------ filtro DNS (DNS Firewall)
+  # Solo resuelven el host del cubo y s3.<región>, los de las URL firmadas del paso 9 (con el cubo en
+  # el host o en la ruta). Cualquier otro nombre, también los de Google, da NXDOMAIN: la regla 100
+  # deja pasar esos 2 y confía en la cadena de CNAME que devuelve S3 (TRUST_REDIRECTION_DOMAIN), y
+  # la 200 bloquea "*". Si el DNS Firewall no responde, la VPC falla cerrada (lo que trae por defecto).
+  # Sin MutationProtection: CloudFormation tiene que poder quitar la asociación si vuelve atrás.
+  # Coste: 3 dominios a 0,0005 USD al mes y 0,60 USD por millón de consultas (route53/pricing).
+  DominiosS3:
+    Type: AWS::Route53Resolver::FirewallDomainList
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: uonify-dev-montaje-medida-s3
+      Domains:
+        - !Sub "${CuboMedida}.s3.${AWS::Region}.amazonaws.com"
+        - !Sub "s3.${AWS::Region}.amazonaws.com"
+
+  DominiosTodos:
+    Type: AWS::Route53Resolver::FirewallDomainList
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: uonify-dev-montaje-medida-todos
+      Domains:
+        - "*"
+
+  FiltroDns:
+    Type: AWS::Route53Resolver::FirewallRuleGroup
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: uonify-dev-montaje-medida
+      FirewallRules:
+        - Priority: 100
+          Action: ALLOW
+          FirewallDomainListId: !GetAtt DominiosS3.Id
+          FirewallDomainRedirectionAction: TRUST_REDIRECTION_DOMAIN
+        - Priority: 200
+          Action: BLOCK
+          BlockResponse: NXDOMAIN
+          FirewallDomainListId: !GetAtt DominiosTodos.Id
+
+  AsociacionFiltroDns:
+    Type: AWS::Route53Resolver::FirewallRuleGroupAssociation
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: uonify-dev-montaje-medida
+      FirewallRuleGroupId: !GetAtt FiltroDns.Id
+      VpcId: !Ref RedPrivada
+      Priority: 101
 
   # ------------------------------------------------------------------ función de pruebas
-  # Solo con MotorDigest. Imagen por digest, arm64, sin VPC y sin concurrencia reservada (la
-  # cuenta pide dejar 100 sin reservar). Arranca con 3.008 MB; plazo de 1.800 s y /tmp de
-  # 10.240 MB, los máximos de Lambda sin Managed Instances.
+  # Solo con MotorDigest. Imagen por digest, arm64, en la red privada y sin concurrencia reservada
+  # (la cuenta pide dejar 100 sin reservar). Arranca con 3.008 MB; plazo de 1.800 s y /tmp de
+  # 10.240 MB, los máximos de Lambda sin Managed Instances. VpcConfig se cambia sin reemplazo; la CI
+  # no la toca (sus UpdateFunctionConfiguration no llevan VpcConfig). DependsOn: entra en la red con
+  # la ruta a S3 y el filtro DNS ya puestos, y así IAM tiene unos segundos más para propagar la
+  # política de red del rol antes de que Lambda la use.
   FuncionMedida:
     Type: AWS::Lambda::Function
     Condition: ConFuncion
+    DependsOn:
+      - AsociacionRutasA
+      - AsociacionRutasB
+      - EndpointS3
+      - AsociacionFiltroDns
     Properties:
       FunctionName: uonify-dev-montaje-medida
       Description: Pruebas F2 del motor de montaje con vídeos sintéticos; la CI cambia su código y su memoria
@@ -210,6 +451,12 @@ Resources:
       LoggingConfig:
         LogFormat: Text
         LogGroup: !Ref GrupoLogs
+      VpcConfig:
+        SubnetIds:
+          - !Ref SubredA
+          - !Ref SubredB
+        SecurityGroupIds:
+          - !Ref GrupoSeguridad
 
   # Invocación asíncrona sin reintentos y con 60 s de margen: un caso que falla no se repite solo
   # ni se cobra dos veces.
@@ -235,3 +482,7 @@ Outputs:
   FuncionMedidaArn:
     Condition: ConFuncion
     Value: !GetAtt FuncionMedida.Arn
+  RedDeLaFuncion:
+    Condition: ConFuncion
+    Description: VPC sin salida en la que tiene que estar la función; montaje-medida.sh lo comprueba. Se quita junto con su VpcConfig
+    Value: !Ref RedPrivada
