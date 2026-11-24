@@ -5,6 +5,8 @@ Objetivo específico: Planificar recorridos operativos sin poseer repartidores.
 Responsabilidad: Rutas, dentro de Transporte.
 Estado: Lambda, rol, logs, integración, seis rutas operativas y dos rutas JWT
 del repartidor declarados; no desplegados.
+Incluye además la ruta administrativa autenticada `POST
+/routes/{route_id}/archive`, reutilizando la Lambda de Rutas.
 
 Las rutas nuevas son `GET /driver-route` y `POST
 /routes/{route_id}/driver-deliveries/{order_id}` bajo empresa. Ambas reutilizan
