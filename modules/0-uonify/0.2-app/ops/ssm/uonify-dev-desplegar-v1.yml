@@ -1,0 +1,500 @@
+# Uonify DEV · uonify-dev-desplegar-v1 (F1.6): Command, schema 2.2, como root en la EC2 de DEV
+# (i-0c7e4e7041a7cfc7e, eu-west-1, cuenta 277352717693). Lo pone en SSM y lo lanza el dueño desde su Mac con
+# ops/desplegar-dev.sh (D-DESPLIEGUE-DESDE-MAC-20261124): primero Modo=ensayo y, con ENSAYO_OK, Modo=desplegar.
+# Los 9 parámetros que no son Modo salen de uonify-dev-comprobar-v1 (foto del host e imagen); Modo no cambia ninguno.
+# Salida: solo «OK <paso>», «PARAR:<CÓDIGO>», ENSAYO_OK, RESULTADO=OK, VUELTA_ATRAS_OK, VUELTA_ATRAS_OK_ESQUEMA_NUEVO o VUELTA_ATRAS_FALLIDA,
+# con datos que no vienen de la imagen; lo demás, al diagnóstico /var/lib/uonify-despliegue/<sello>.diag (0600).
+# Código de salida: 0 OK o ENSAYO_OK; 2 parámetros; 3 PARAR sin cambios (o con la api arrancada de nuevo y sana); 4 VUELTA_ATRAS_OK;
+# 5 VUELTA_ATRAS_FALLIDA, también si la api parada no vuelve sana (arreglo de emergencia del dueño en CloudShell); 6 VUELTA_ATRAS_OK_ESQUEMA_NUEVO: api anterior sana con migraciones_nuevas distinto de 0, así que la base PUEDE ir por delante (va si huella_base no es HuellaBase) y decide el dueño. Se lee por código o por palabra exacta, nunca por prefijo.
+# No puede: ejecutar órdenes arbitrarias; tocar CONV_DIGEST, otras líneas de compose.env, compose.yaml, nginx,
+# /run/uonify, parámetros de SSM ni secretos; bajar nada que no sea uonify-dev/api o /clips de esta cuenta por
+# digest; ejecutar nada de la imagen antes de comprobarla; tocar conversation-worker (ni clips-worker con
+# Destino=api); restaurar o borrar volcados o snapshots; saltarse la foto previa; imprimir texto de la imagen.
+schemaVersion: '2.2'
+description: 'Uonify DEV (F1.8): despliegue por digest de la imagen que subió la CI, con foto previa, volcado con la api parada y vuelta atrás. Modo=ensayo para antes de tocar servicios o /etc/uonify.'
+parameters:
+  Modo: {type: String, interpolationType: ENV_VAR, allowedPattern: '^(ensayo|desplegar)$',
+    description: 'ensayo (pasos 1-4, sin tocar servicios ni /etc/uonify) o desplegar. Lo añade el CEO con una orden fija; no cambia ningún otro parámetro.'}
+  Destino: {type: String, interpolationType: ENV_VAR, allowedPattern: '^(api|api-y-clips)$',
+    description: 'api (api, materials-worker y billing-worker) o api-y-clips (además clips-worker, que tiene que estar en marcha; cerrado hasta F1.9).'}
+  Digest: {type: String, interpolationType: ENV_VAR, allowedPattern: '^sha256:[0-9a-f]{64}$',
+    description: 'Digest de git-<sha> que subió la CI (sha256 y 64 hex), el mismo manifiesto en uonify-dev/api y uonify-dev/clips.'}
+  FsManifiesto: {type: String, interpolationType: ENV_VAR, allowedPattern: '^[0-9a-f]{64}$',
+    description: 'sha256 del listado canónico de app/ de la imagen (ci/lector_tar.py, sha256 f61191e6). De comprobar con Digest.'}
+  HuellaImagen: {type: String, interpolationType: ENV_VAR, allowedPattern: '^[0-9a-f]{64}$',
+    description: 'Huella de ci/empaquetar.py de las migraciones de la imagen (la de su migrations.lock). De comprobar con Digest.'}
+  ApiDigestActual: {type: String, interpolationType: ENV_VAR, allowedPattern: '^sha256:[0-9a-f]{64}$',
+    description: 'API_DIGEST de hoy, el de api, materials-worker y billing-worker. De la foto del host.'}
+  ClipsDigestActual: {type: String, interpolationType: ENV_VAR, allowedPattern: '^sha256:[0-9a-f]{64}$',
+    description: 'CLIPS_DIGEST de hoy, el de clips-worker si corre. De la foto del host.'}
+  ComposeSha: {type: String, interpolationType: ENV_VAR, allowedPattern: '^[0-9a-f]{64}$',
+    description: 'sha256 de /opt/uonify/runtime/compose.yaml. De la foto del host.'}
+  EnvRestoSha: {type: String, interpolationType: ENV_VAR, allowedPattern: '^[0-9a-f]{64}$',
+    description: 'sha256 de /etc/uonify/compose.env sin las líneas API_DIGEST y CLIPS_DIGEST (con su LF). De la foto del host.'}
+  HuellaBase: {type: String, interpolationType: ENV_VAR, allowedPattern: '^[0-9a-f]{64}$',
+    description: 'Huella de schema_migrations de DEV con la fórmula de ci/empaquetar.py, antes de desplegar. De la foto del host.'}
+mainSteps:
+  - action: aws:runShellScript
+    name: desplegar
+    precondition:
+      StringEquals: [platformType, Linux]
+    inputs:
+      timeoutSeconds: '1800'
+      runCommand:
+        - |
+          #!/bin/bash -p
+          set +x
+          # -p: sin BASH_ENV, SHELLOPTS ni funciones del entorno. Sin bash (shebang ignorado, SUPUESTO H1.6), para aquí.
+          [ -n "${BASH_VERSION:-}" ] || { echo 'PARAR:SIN_BASH'; exit 3; }
+          set -euo pipefail
+          umask 077
+          cd /
+          export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8
+          readonly REG=277352717693.dkr.ecr.eu-west-1.amazonaws.com COMPOSE_YAML=/opt/uonify/runtime/compose.yaml
+          readonly COMPOSE_ENV=/etc/uonify/compose.env ESTADO=/var/lib/uonify-despliegue CUENTA=277352717693
+          readonly BUCKET=uonify-dev-backups-277352717693-eu-west-1 URL=https://origin-dev.uonify.com/api/health
+          readonly RESUELVE=origin-dev.uonify.com:443:127.0.0.1 SHA_LECTOR=f61191e672c9b105d2c9f38db6ad29f587e99576219dd814d6c923bd45c0bdb8
+          readonly R_DIGEST='^sha256:[0-9a-f]{64}$' R_HEX='^[0-9a-f]{64}$'
+          # Plazos (s): todo antes de T_LIMITE (1800 mata sin trampas, H12.3); nada cambia tras T_CAMBIO; T_VUELTA reservado.
+          readonly T_LIMITE=1740 T_CAMBIO=600 T_VUELTA=300 T_OBSERVA=150
+          readonly T_SANA=$(( T_LIMITE - T_VUELTA - T_OBSERVA ))
+          # Entorno limpio: nada del agente (DOCKER_HOST, COMPOSE_*, API_DIGEST…) manda sobre docker ni compose.env (H2.4).
+          DOCKER=(env -i PATH="$PATH" HOME=/root DOCKER_CONFIG=/root/.docker LC_ALL=C.UTF-8 docker)
+          COMPOSE=("${DOCKER[@]}" compose -f "$COMPOSE_YAML")
+          AWS=(env -i PATH="$PATH" HOME=/root AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1 AWS_PAGER= /usr/local/bin/aws)
+          SELLO=$(date -u +%Y%m%dT%H%M%SZ)
+          DIAG=$ESTADO/$SELLO.diag FASE=previa TERMINADO=0 TEMPORAL="" TMP=""
+          # Salida de SSM (fd 3): solo decir(), con datos que no salen de la imagen; lo demás, al diagnóstico (F16-SEG-09).
+          install -d -m 0700 -o root -g root "$ESTADO" && : >>"$DIAG" || { echo 'PARAR:SIN_DIAGNOSTICO'; exit 3; }
+          exec 3>&1 1>>"$DIAG" 2>&1
+          decir() { printf '%s\n' "$*" >&3 2>/dev/null || true; printf '%s %s\n' "$(date -u +%T)" "$*" >&2; }
+          terminar() {  # CÓDIGO: borra el contenedor temporal y la carpeta de trabajo, y sale con CÓDIGO
+            TERMINADO=1; [[ -z $TEMPORAL ]] || timeout 60 "${DOCKER[@]}" rm -f -v "$TEMPORAL" || true
+            [[ -z $TMP ]] || rm -rf "$TMP"
+            exit "$1"
+          }
+          # parar CÓDIGO [datos], palabra fija y datos propios: con la api parada, la arranca (si no vuelve sana, sale con 5);
+          parar() {  # desde el paso 6, la vuelta atrás (paso 9); en la poda (paso 10), RESULTADO=OK con podadas=incompleta.
+            set +e
+            local codigo=$1
+            shift
+            case $FASE in
+              api_parada) arrancar_api; decir "PARAR:$codigo${*:+ $*} api=$API_TRAS"; [[ $API_TRAS == sana ]] && terminar 3
+                decir "VUELTA_ATRAS_FALLIDA api=no_sana contenedor=$API_ID compose_env=sin_cambios"; terminar 5 ;;
+              cambiando) decir "PARAR:$codigo${*:+ $*}"; vuelta_atras ;;
+              hecho) decir "$FINAL podadas=incompleta"; terminar 0 ;;
+              *) decir "PARAR:$codigo${*:+ $*}"; terminar 3 ;;
+            esac
+          }
+          trap '[[ $TERMINADO == 1 ]] || parar INESPERADO' EXIT
+          trap 'exit 143' TERM HUP INT; trap '' PIPE   # tubería de SSM rota (agente reiniciado, H1.2): decir() sigue en silencio
+          palabra() { [[ $1 =~ ^[A-Z_]{3,40}$ ]] && printf '%s' "$1" || printf AYUDA; }
+          # Parámetros: SSM_<nombre> (ENV_VAR; sin ellos, para: SUPUESTO H1.3), revalidados con su allowedPattern.
+          param() {  # NOMBRE PATRÓN
+            local n="SSM_$1"
+            [[ -n ${!n+x} ]] || { decir "PARAR:FALTA_PARAMETRO nombre=$1"; terminar 2; }
+            [[ ${!n} =~ $2 ]] || { decir "PARAR:PARAMETRO_INVALIDO nombre=$1"; terminar 2; }
+            printf -v "$1" '%s' "${!n}"; readonly "$1"
+          }
+          param Modo '^(ensayo|desplegar)$'; param Destino '^(api|api-y-clips)$'; param Digest "$R_DIGEST"
+          param FsManifiesto "$R_HEX"; param HuellaImagen "$R_HEX"; param ApiDigestActual "$R_DIGEST"
+          param ClipsDigestActual "$R_DIGEST"; param ComposeSha "$R_HEX"; param EnvRestoSha "$R_HEX"; param HuellaBase "$R_HEX"
+          if [[ $Destino == api-y-clips ]]; then
+            SERVICIOS=(api materials-worker billing-worker clips-worker) INTACTOS=(conversation-worker)
+            REPOS=(api clips) CLIPS_NUEVO=$Digest PERFIL=(--profile armed)
+          else
+            SERVICIOS=(api materials-worker billing-worker) INTACTOS=(conversation-worker clips-worker)
+            REPOS=(api) CLIPS_NUEVO=$ClipsDigestActual PERFIL=()
+          fi
+          decir "OK parametros modo=$Modo destino=$Destino diag=$DIAG"
+          # Un despliegue o una foto a la vez: el mismo cerrojo que uonify-dev-comprobar-v1, en /run (root 0755).
+          exec 9>/run/uonify-despliegue.lock
+          flock -n 9 || parar OCUPADO
+          TMP=$(mktemp -d /tmp/uonify-desplegar.XXXXXX)
+          # Lector fijado por REA (2.a y 3.b): bytes exactos de platform ci/lector_tar.py, comprobados antes de usarlo.
+          cat >"$TMP/lector_tar.py" <<'FIN_LECTOR'
+          #!/usr/bin/env python3
+          """FsManifiesto (paso F1.5a del plan F1): lo que hay bajo un prefijo del tar de `docker export`.
+
+          Uso: docker export <contenedor creado y nunca arrancado> | python3 -I lector_tar.py app/
+          Solo usa la biblioteca estándar del python3 del host: nada de la imagen se ejecuta (condición 2.a de
+          REA). REA corre este mismo fichero, fijado por su sha256, contra la imagen que descarga (su P3).
+          Forma canónica (condición 3.b de REA), una línea por entrada, ordenadas por ruta y sin mtime:
+            f <modo> <uid>:<gid> <tamaño> <sha256> <ruta>   fichero normal
+            d <modo> <uid>:<gid> - - <ruta>/                carpeta
+            l <modo> <uid>:<gid> - <destino> <ruta>         enlace simbólico
+            h <modo> <uid>:<gid> - <destino> <ruta>         enlace duro
+            ? <modo> <uid>:<gid> - <tipo> <ruta>            cualquier otro tipo
+          El modo va en octal de 4 cifras. Un .pyc o un __pycache__ no está en git: si la imagen lo trae, sale
+          aquí y no en esperado_app.py, y el diff lo enseña. Para con una ruta repetida o con espacios, comillas,
+          barras invertidas o caracteres de control, que romperían la forma canónica.
+          """
+          import hashlib
+          import re
+          import sys
+          import tarfile
+
+          RARA = re.compile(r'[\s"\\\x00-\x1f\x7f]')
+
+
+          def fallo(mensaje):
+              sys.exit(f'FALLO: {mensaje}')
+
+
+          def main():
+              if len(sys.argv) != 2 or not sys.argv[1].endswith('/') or sys.argv[1].startswith('/'):
+                  print('uso: lector_tar.py <prefijo relativo terminado en />  (tar por la entrada estándar)',
+                        file=sys.stderr)
+                  return 2
+              prefijo, filas = sys.argv[1], {}
+              with tarfile.open(fileobj=sys.stdin.buffer, mode='r|') as tar:
+                  for miembro in tar:
+                      ruta = miembro.name[2:] if miembro.name.startswith('./') else miembro.name
+                      ruta = ruta.strip('/') + ('/' if miembro.isdir() else '')
+                      if not ruta.startswith(prefijo):
+                          continue
+                      if RARA.search(ruta) or RARA.search(miembro.linkname or ''):
+                          fallo(f'ruta o destino con espacios, comillas o caracteres de control: {ruta!r}')
+                      if ruta in filas:
+                          fallo(f'ruta repetida en el tar: {ruta}')
+                      base = f'{miembro.mode & 0o7777:04o} {miembro.uid}:{miembro.gid}'
+                      if miembro.isreg():
+                          suma, datos = hashlib.sha256(), tar.extractfile(miembro)
+                          for bloque in iter(lambda: datos.read(1 << 20), b''):
+                              suma.update(bloque)
+                          filas[ruta] = f'f {base} {miembro.size} {suma.hexdigest()} {ruta}'
+                      elif miembro.isdir():
+                          filas[ruta] = f'd {base} - - {ruta}'
+                      elif miembro.issym():
+                          filas[ruta] = f'l {base} - {miembro.linkname} {ruta}'
+                      elif miembro.islnk():
+                          filas[ruta] = f'h {base} - {miembro.linkname} {ruta}'
+                      else:
+                          filas[ruta] = f'? {base} - {miembro.type.decode("latin-1")!r} {ruta}'
+              sys.stdout.write(''.join(filas[ruta] + '\n' for ruta in sorted(filas)))
+              return 0
+
+
+          if __name__ == '__main__':
+              sys.exit(main())
+          FIN_LECTOR
+          [[ $(sha256sum "$TMP/lector_tar.py" | cut -d' ' -f1) == "$SHA_LECTOR" ]] || parar LECTOR_ALTERADO
+          cat >"$TMP/ayuda.py" <<'FIN_AYUDA'
+          # Ayudante de uonify-dev-desplegar-v1: solo la biblioteca estándar del python3 del host, nada de la imagen.
+          # Si algo no cuadra imprime una palabra fija y sale con 1; el detalle va a stderr (el diagnóstico del host).
+          import calendar, hashlib, json, os, re, stat, sys, time
+          HEX, LIMPIO = re.compile(r'[0-9a-f]{64}'), re.compile(r'[A-Za-z0-9:._/@+-]{1,300}')
+          NOMBRE = re.compile(r'[0-9]{3}_[a-z0-9]+(?:_[a-z0-9]+)*\.sql')
+          def fallo(codigo, detalle=''):
+              print(codigo, detalle, file=sys.stderr)
+              print(codigo)
+              sys.exit(1)
+          def env(ruta, api, clips, resto, destino='', api_n='', clips_n=''):
+              """compose.env (H2.3): root 0600, LF, sin CR, una API_DIGEST=api y una CLIPS_DIGEST=clips y el resto con sha256
+              resto. Con destino escribe ahí (nuevo, 0600) la copia con api_n y clips_n. Imprime el sha256 leído."""
+              info = os.lstat(ruta)
+              if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+                  fallo('ENV_PERMISOS')
+              datos = open(ruta, 'rb').read()
+              if not datos.endswith(b'\n') or b'\r' in datos:
+                  fallo('ENV_FORMATO')
+              lineas = datos.split(b'\n')[:-1]
+              propias = [b'API_DIGEST=' + api.encode(), b'CLIPS_DIGEST=' + clips.encode()]
+              define = re.compile(rb'\s*(export\s+)?(API|CLIPS)_DIGEST\s*=')
+              if sorted(linea for linea in lineas if define.match(linea)) != sorted(propias):
+                  fallo('ENV_DIGEST_ACTUAL')
+              if hashlib.sha256(b''.join(l + b'\n' for l in lineas if l not in propias)).hexdigest() != resto:
+                  fallo('ENV_RESTO')
+              if destino:
+                  cambio = dict(zip(propias, [b'API_DIGEST=' + api_n.encode(), b'CLIPS_DIGEST=' + clips_n.encode()]))
+                  with os.fdopen(os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as nuevo:
+                      nuevo.write(b''.join(cambio.get(l, l) + b'\n' for l in lineas))
+                      nuevo.flush()
+                      os.fsync(nuevo.fileno())
+              print(hashlib.sha256(datos).hexdigest())
+          def servicios():
+              """docker inspect -> «servicio n estado salud reinicios imagen config inicio id» (sin forma: «raro»)."""
+              filas = dict()
+              for c in json.load(sys.stdin):
+                  conf, est = c.get('Config') or dict(), c.get('State') or dict()
+                  etiquetas = conf.get('Labels') or dict()
+                  if etiquetas.get('com.docker.compose.project') != 'uonify-dev':
+                      continue
+                  valores = [etiquetas.get('com.docker.compose.service'), est.get('Status'),
+                             (est.get('Health') or dict()).get('Status', 'ninguna'), c.get('RestartCount'),
+                             c.get('Image'), conf.get('Image'), est.get('StartedAt'), c.get('Id')]
+                  valores = [str(v) if LIMPIO.fullmatch(str(v)) else 'raro' for v in valores]
+                  filas.setdefault(valores[0], []).append(valores[1:])
+              for servicio, lista in sorted(filas.items()):
+                  print(servicio, len(lista), *lista[0])
+          def imagen_id():
+              datos = json.load(sys.stdin)
+              ident = str(datos[0].get('Id')) if len(datos) == 1 else ''
+              print(ident if re.fullmatch(r'sha256:[0-9a-f]{64}', ident) else 'raro')
+          def migraciones(listado, filas):
+              """HuellaImagen: ci/empaquetar.py sobre «<sha256>  <nombre base>» (campo 5 y ruta sin app/migrations/) de
+              las líneas app/migrations/ del listado, en su orden (REA, precisión 2); ahí solo valen la carpeta y
+              ficheros con nombre de migración (H6.4). Cada fila de la base, en la imagen con el mismo checksum; las
+              nuevas, detrás de la última. Imprime «huella_imagen huella_base n_imagen n_base nuevas»."""
+              imagen = []
+              for linea in open(listado, encoding='utf-8'):
+                  campos = linea.rstrip('\n').split(' ')
+                  if not campos[-1].startswith('app/migrations/'):
+                      continue
+                  nombre = campos[-1][len('app/migrations/'):]
+                  if len(campos) == 6 and campos[0] == 'd' and nombre == '':
+                      continue
+                  if len(campos) != 6 or campos[0] != 'f' or not NOMBRE.fullmatch(nombre) or not HEX.fullmatch(campos[4]):
+                      fallo('MIGRACION_RARA', campos[-1])
+                  imagen.append((nombre, campos[4]))
+              texto = ''.join(sha + '  ' + nombre + '\n' for nombre, sha in imagen)
+              datos = open(filas, 'rb').read()
+              if datos and not datos.endswith(b'\n'):
+                  fallo('FILA_RARA')
+              base = []
+              for fila in datos.decode('ascii').split('\n')[:-1]:
+                  hallada = re.fullmatch(r'([0-9a-f]{64})  (' + NOMBRE.pattern + ')', fila)
+                  if not hallada:
+                      fallo('FILA_RARA')
+                  base.append((hallada.group(2), hallada.group(1)))
+              en_imagen, en_base = dict(imagen), dict(base)
+              if any(en_imagen.get(nombre) != sha for nombre, sha in base):
+                  fallo('BASE_NO_EN_IMAGEN')
+              nuevas = [nombre for nombre, _ in imagen if nombre not in en_base]
+              if base and any(nombre <= max(en_base) for nombre in nuevas):
+                  fallo('NUEVA_NO_AL_FINAL')
+              print(hashlib.sha256(texto.encode('ascii')).hexdigest(), hashlib.sha256(datos).hexdigest(),
+                    len(imagen), len(base), len(nuevas))
+          def disco(*rutas):
+              print(min(os.statvfs(ruta).f_bavail * os.statvfs(ruta).f_frsize for ruta in rutas) // 2 ** 30)
+          def volcados(desde=''):
+              """Sin desde: segundos desde el último .manifest nocturno (02 UTC); con desde: el más reciente >= desde."""
+              patron = re.compile(r'pg/uonify-dev-([0-9]{8}T([0-9]{2})[0-9]{4}Z)\.manifest')
+              sellos = [m.group(1) for m in map(patron.fullmatch, sys.stdin.read().split())
+                        if m and (desde or m.group(2) == '02') and m.group(1) >= desde]
+              if not sellos:
+                  fallo('VOLCADO_SIN_MANIFIESTO' if desde else 'SIN_VOLCADO_NOCTURNO')
+              if desde:
+                  print('pg/uonify-dev-' + max(sellos))
+              else:
+                  print(int(time.time() - calendar.timegm(time.strptime(max(sellos), '%Y%m%dT%H%M%SZ'))))
+          if __name__ == '__main__':
+              dict(env=env, servicios=servicios, id=imagen_id, migraciones=migraciones, disco=disco,
+                   volcados=volcados)[sys.argv[1]](*sys.argv[2:])
+          FIN_AYUDA
+          AYUDA=$TMP/ayuda.py
+          # SQL fijas: gasto (H9.1), renovaciones de Stripe en 2 h (lectura de H9.2, la fija el CEO) y filas (H6.5).
+          cat >"$TMP/gasto.sql" <<'FIN_SQL'
+          SELECT (SELECT count(*) FROM creative_execution_attempts WHERE status = 'running')
+            || ' ' || (SELECT count(*) FROM creative_generation_attempts WHERE status = 'reserved')
+            || ' ' || (SELECT count(*) FROM billing_subscriptions WHERE status IN ('trialing', 'active', 'past_due')
+                       AND NOT cancel_at_period_end AND period_end BETWEEN now() AND now() + interval '2 hours');
+          FIN_SQL
+          cat >"$TMP/migraciones.sql" <<'FIN_SQL'
+          SELECT checksum || '  ' || name FROM schema_migrations ORDER BY name COLLATE "C";
+          FIN_SQL
+          sha() { sha256sum "$1" | cut -d' ' -f1; }
+          listar() {  # contenedores de uonify-dev, en cualquier estado -> $TMP/servicios (por etiquetas, H2.5)
+            local -a ids
+            local forma='^[0-9a-f]{64}( [0-9a-f]{64})*$'
+            read -r -a ids <<<"$(timeout 30 "${DOCKER[@]}" ps -aq --no-trunc --filter label=com.docker.compose.project=uonify-dev | tr '\n' ' ')"
+            [[ ${ids[*]:-} =~ $forma ]] && timeout 30 "${DOCKER[@]}" inspect "${ids[@]}" >"$TMP/inspect.json" \
+              && python3 -I "$AYUDA" servicios <"$TMP/inspect.json" >"$TMP/servicios"
+          }
+          fila() {  # SERVICIO -> «n estado salud reinicios imagen config inicio id»; «0» si no tiene contenedor
+            awk -v s="$1" '$1 == s { $1 = ""; print substr($0, 2); f = 1 } END { if (!f) print 0 }' "$TMP/servicios"
+          }
+          campo() { fila "$1" | cut -d' ' -f"$2"; }
+          en_marcha() {  # SERVICIO DIGEST: un solo contenedor, en marcha, con ese Id de imagen y esa referencia
+            local n est sal rei img conf resto repo=api
+            [[ $1 != clips-worker ]] || repo=clips
+            read -r n est sal rei img conf resto <<<"$(fila "$1")"
+            [[ $n == 1 && $est == running && $img == "$2" && $conf == "$REG/uonify-dev/$repo@$2" ]]
+          }
+          intactos() {  # n, imagen, StartedAt e Id de los servicios que este despliegue no puede tocar
+            local s
+            for s in "${INTACTOS[@]}"; do printf '%s=%s;' "$s" "$(fila "$s" | cut -d' ' -f1,5,7,8)"; done
+          }
+          http() {  # [cabecera]: código de /api/health por el nginx del host (receta de compose.yaml:49-59). El valor de
+            # X-Origin-Verify va de read y printf (internas de bash) a curl por la entrada: nunca a un argumento.
+            local c=000 v=""
+            if [[ ${1:-} != cabecera ]]; then
+              c=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$RESUELVE" "$URL") || c=000
+            elif IFS= read -r v </run/uonify-edge/origin-verify || [[ -n $v ]]; then
+              c=$(printf 'X-Origin-Verify: %s\n' "$v" | curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -H @- \
+                --resolve "$RESUELVE" "$URL") || c=000
+            fi
+            [[ $c =~ ^[0-9]{3}$ ]] && echo "$c" || echo 000
+          }
+          sql() {  # SQL fija por la entrada; sesión de solo lectura por el socket del contenedor db (H5.3 y H5.4)
+            timeout 60 "${DOCKER[@]}" exec -i -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15000' \
+              "$DB_ID" psql -X -q -v ON_ERROR_STOP=1 -At -U uonify -d uonify -f -
+          }
+          puerta_gasto() {  # 0 running, 0 reserved y ninguna renovación en 2 h; si no, PARAR con los recuentos
+            local r
+            r=$(sql <"$TMP/gasto.sql") && [[ $r =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] || parar BASE_ILEGIBLE
+            [[ $r == '0 0 '* ]] || parar CLIP_EN_CURSO "running=${BASH_REMATCH[1]} reserved=${BASH_REMATCH[2]}"
+            [[ $r == '0 0 0' ]] || parar RENOVACION_PROXIMA "renovaciones=${BASH_REMATCH[3]}"
+          }
+          claves_s3() {  # claves pg/uonify-dev-* del bucket de copias (solo lectura, H8.6) -> $TMP/claves
+            timeout 60 "${AWS[@]}" s3api list-objects-v2 --bucket "$BUCKET" --prefix pg/uonify-dev- \
+              --expected-bucket-owner "$CUENTA" --query 'Contents[].Key' --output text >"$TMP/claves"
+          }
+          esperar_sana() {  # LÍMITE: api con un contenedor en marcha, healthy y 200 por nginx antes de LÍMITE
+            local n est sal resto
+            while (( SECONDS < $1 )); do
+              listar && read -r n est sal resto <<<"$(fila api)" || { sleep 3; continue; }
+              [[ $n == 1 && ($est == running || $est == created) ]] || return 1
+              [[ $est == running && $sal == healthy && $(http cabecera) == 200 ]] && return 0
+              sleep 3
+            done
+            return 1
+          }
+          arrancar_api() {  # paso 5 sin cambios: arranca el mismo contenedor de la api y espera a que esté sana
+            local hasta=$(( SECONDS + 240 < T_LIMITE ? SECONDS + 240 : T_LIMITE )); API_TRAS=no_sana
+            timeout 60 "${DOCKER[@]}" start "$API_ID" && esperar_sana "$hasta" && API_TRAS=sana
+          }
+          # 9) Vuelta atrás, solo con 0 running y 0 reserved (README de platform:96; espera hasta 2 min y, si no, no toca nada): compose.env anterior (la copia del paso 6, por su sha256) y los mismos servicios con los digests anteriores.
+          vuelta_atras() {  # nunca restaura el volcado: dice cómo queda schema_migrations (filas y huella); NUEVAS distinto de «0» (también vacío o basura): código 6; base=ilegible no cambia el código
+            set +e
+            local ok=1 s d n g='' motivo='' t tmp=/etc/uonify/.compose.env.$SELLO e="migraciones_nuevas=$NUEVAS volcado=$VOLCADO"
+            for n in 12 11 10 9 8 7 6 5 4 3 2 1 0; do
+              g=$(sql <"$TMP/gasto.sql") && [[ $g =~ ^0\ 0\ [0-9]+$ ]] && break
+              (( n && SECONDS < T_LIMITE - 420 )) && sleep 10 || { ok=0; break; }
+            done
+            (( ok )) || { [[ $g =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] && motivo=" CLIP_EN_CURSO gasto=${g// /,}" || motivo=' BASE_ILEGIBLE'; }
+            t=$(( T_LIMITE - 90 - SECONDS )); (( t <= 240 )) || t=240; (( t >= 20 )) || t=20
+            rm -f "$tmp"
+            (( ok )) && install -m 0600 -o root -g root "$ESTADO/$SELLO.compose.env" "$tmp" && mv -f "$tmp" "$COMPOSE_ENV" \
+              && [[ $(sha "$COMPOSE_ENV") == "$ENV_SHA" ]] \
+              && timeout "$t" "${COMPOSE[@]}" --env-file "$COMPOSE_ENV" "${PERFIL[@]}" up -d --no-deps --force-recreate \
+                "${SERVICIOS[@]}" && esperar_sana $(( T_LIMITE - 120 )) || ok=0   # su última vuelta ya hizo listar
+            for s in "${SERVICIOS[@]}"; do [[ $s == clips-worker ]] && d=$ClipsDigestActual || d=$ApiDigestActual; (( ok )) && en_marcha "$s" "$d" || ok=0; done
+            sql <"$TMP/migraciones.sql" >"$TMP/filas_tras" \
+              && e="filas_base=$(wc -l <"$TMP/filas_tras") huella_base=$(sha "$TMP/filas_tras") $e" || e="base=ilegible $e"
+            (( ok )) && { [[ $NUEVAS == 0 ]] && { decir "VUELTA_ATRAS_OK api=$ApiDigestActual clips=$ClipsDigestActual $e"; terminar 4; }
+              decir "VUELTA_ATRAS_OK_ESQUEMA_NUEVO api=$ApiDigestActual clips=$ClipsDigestActual $e"; terminar 6; }
+            decir "VUELTA_ATRAS_FALLIDA$motivo api_anterior=$ApiDigestActual clips_anterior=$ClipsDigestActual copia=$ESTADO/$SELLO.compose.env $e"
+            terminar 5
+          }
+          # ---- 1) Foto previa, sin cambios; fuera de la copia nocturna (02:15-02:30 UTC, H8.5) y del DLM (03:00 UTC).
+          HORA=$(date -u +%H)
+          (( 10#$HORA < 2 || 10#$HORA >= 4 )) || parar FRANJA_COPIAS
+          case $(systemctl is-active uonify-pg-backup.service || true) in inactive | failed) ;; *) parar VOLCADO_EN_CURSO ;; esac
+          [[ $(sha "$COMPOSE_YAML") == "$ComposeSha" ]] || parar COMPOSE_YAML
+          ENV_SHA=$(python3 -I "$AYUDA" env "$COMPOSE_ENV" "$ApiDigestActual" "$ClipsDigestActual" "$EnvRestoSha") \
+            || parar "$(palabra "$ENV_SHA")"
+          listar || parar DOCKER
+          for s in api materials-worker billing-worker; do en_marcha "$s" "$ApiDigestActual" || parar SERVICIO_PREVIO "servicio=$s"; done
+          [[ $(campo api 3) == healthy ]] || parar API_NO_SANA
+          CLIPS=parado
+          if [[ $(campo clips-worker 2) == running ]]; then
+            en_marcha clips-worker "$ClipsDigestActual" || parar SERVICIO_PREVIO servicio=clips-worker; CLIPS=en_marcha; fi
+          [[ $Destino == api || $CLIPS == en_marcha ]] || parar CLIPS_PARADO   # nunca arranca un clips-worker parado
+          for s in "${INTACTOS[@]}"; do case $(campo "$s" 2) in running | exited | 0) ;; *) parar INTACTO_INESTABLE "servicio=$s" ;; esac; done
+          INTACTOS_ANTES=$(intactos) API_ID=$(campo api 8) DB_ID=$(campo db 8)
+          [[ $(campo db 1)/$(campo db 2) == 1/running && $DB_ID =~ $R_HEX && $API_ID =~ $R_HEX ]] || parar DB
+          [[ $(campo nginx 1)/$(campo nginx 2)/$(campo nginx 3) == 1/running/healthy ]] || parar NGINX_NO_SANO
+          [[ $(http) == 403 ]] || parar SIN_403
+          LIBRE=$(python3 -I "$AYUDA" disco /var/lib/docker /var/lib/containerd) || parar DISCO   # disco raíz (H13.2)
+          (( LIBRE >= 4 )) || parar DISCO_LLENO "libre_gib=$LIBRE"
+          puerta_gasto
+          sql <"$TMP/migraciones.sql" >"$TMP/filas_base" || parar BASE_ILEGIBLE
+          [[ $(sha "$TMP/filas_base") == "$HuellaBase" ]] || parar HUELLA_BASE
+          claves_s3 || parar S3
+          EDAD=$(python3 -I "$AYUDA" volcados <"$TMP/claves") || parar "$(palabra "$EDAD")"
+          (( EDAD >= 0 && EDAD < 93600 )) || parar VOLCADO_NOCTURNO_VIEJO "segundos=$EDAD"
+          decir "OK foto_previa clips_worker=$CLIPS libre_gib=$LIBRE filas_base=$(wc -l <"$TMP/filas_base") horas_volcado_nocturno=$(( EDAD / 3600 ))"
+          # ---- 2) Pull por digest de uonify-dev/api (y /clips) de esta cuenta e Id = Digest (REA, precisión 1).
+          for repo in "${REPOS[@]}"; do
+            timeout 420 "${DOCKER[@]}" pull "$REG/uonify-dev/$repo@$Digest" || parar PULL "repo=$repo"
+            timeout 30 "${DOCKER[@]}" image inspect "$REG/uonify-dev/$repo@$Digest" >"$TMP/imagen.json" || parar INSPECT "repo=$repo"
+            ID=$(python3 -I "$AYUDA" id <"$TMP/imagen.json") || parar INSPECT "repo=$repo"
+            [[ $ID == "$Digest" ]] || parar ID_DISTINTO "repo=$repo"
+          done
+          decir "OK imagen_id"
+          # ---- 3) Creado y nunca arrancado + docker export | lector (python3 -I): del listado, solo hashes y recuentos.
+          TEMPORAL=uonify-desplegar-$SELLO
+          timeout 60 "${DOCKER[@]}" create --name "$TEMPORAL" --pull never --network none --log-driver none \
+            --label com.docker.compose.project=ninguno "$REG/uonify-dev/api@$Digest" || parar CREATE
+          timeout 300 "${DOCKER[@]}" export "$TEMPORAL" | timeout 300 python3 -I "$TMP/lector_tar.py" app/ >"$TMP/listado" \
+            || parar LECTOR
+          timeout 60 "${DOCKER[@]}" rm -f -v "$TEMPORAL" && TEMPORAL=""
+          FS=$(sha "$TMP/listado")
+          [[ $FS == "$FsManifiesto" ]] || { cp "$TMP/listado" "$ESTADO/$SELLO.listado"; parar FS_MANIFIESTO "calculado=$FS"; }
+          R=$(python3 -I "$AYUDA" migraciones "$TMP/listado" "$TMP/filas_base") || parar "$(palabra "$R")"
+          read -r HI HB N_IMAGEN N_BASE NUEVAS <<<"$R"
+          [[ $HI != "$HB" || $HI == "$HuellaImagen" ]] || parar HUELLAS_IGUALES_NO_SELLADAS "calculada=$HI"  # ancla: el sello
+          [[ $HI == "$HuellaImagen" ]] || parar HUELLA_IMAGEN "calculada=$HI"
+          [[ $HB == "$HuellaBase" ]] || parar HUELLA_BASE
+          decir "OK fs_y_migraciones entradas=$(wc -l <"$TMP/listado") migraciones_imagen=$N_IMAGEN base=$N_BASE nuevas=$NUEVAS"
+          # ---- 4) compose.env resultante en un temporal y docker compose config -q, con el perfil armed.
+          R=$(python3 -I "$AYUDA" env "$COMPOSE_ENV" "$ApiDigestActual" "$ClipsDigestActual" "$EnvRestoSha" \
+            "$TMP/compose.env" "$Digest" "$CLIPS_NUEVO") || parar "$(palabra "$R")"
+          R=$(python3 -I "$AYUDA" env "$TMP/compose.env" "$Digest" "$CLIPS_NUEVO" "$EnvRestoSha") || parar "$(palabra "$R")"
+          timeout 60 "${COMPOSE[@]}" --env-file "$TMP/compose.env" --profile armed config -q || parar COMPOSE_CONFIG
+          decir "OK compose_config"
+          if [[ $Modo == ensayo ]]; then
+            decir "ENSAYO_OK digest=$Digest destino=$Destino migraciones_nuevas=$NUEVAS"
+            terminar 0
+          fi
+          # ---- 5) api parada, recuento y volcado a demanda con su .manifest; si algo falla, parar() arranca la api.
+          listar || parar DOCKER; [[ $(intactos) == "$INTACTOS_ANTES" ]] || parar INTACTO_INESTABLE   # sin reinicios desde el paso 1
+          (( SECONDS <= T_CAMBIO )) || parar SIN_TIEMPO "segundos=$SECONDS"
+          FASE=api_parada T_PARADA=$SECONDS
+          timeout 60 "${DOCKER[@]}" stop -t 30 "$API_ID" || parar API_NO_PARA
+          puerta_gasto
+          if [[ $Destino == api-y-clips ]]; then listar && [[ $(campo clips-worker 2) == running ]] || parar CLIPS_PARADO; fi
+          DESDE=$(date -u +%Y%m%dT%H%M%SZ)
+          timeout 300 systemctl start uonify-pg-backup.service || parar VOLCADO
+          [[ $(systemctl show -p Result --value uonify-pg-backup.service) == success ]] || parar VOLCADO
+          claves_s3 || parar S3
+          VOLCADO=$(python3 -I "$AYUDA" volcados "$DESDE" <"$TMP/claves") || parar "$(palabra "$VOLCADO")"
+          timeout 60 "${AWS[@]}" s3api get-object --bucket "$BUCKET" --key "$VOLCADO.manifest" \
+            --expected-bucket-owner "$CUENTA" "$TMP/manifest" || parar VOLCADO_MANIFIESTO
+          [[ $(head -n 2 "$TMP/manifest" | tr '\n' ' ') == "format=uonify-dev-pg-backup-v1 created_utc=${VOLCADO#pg/uonify-dev-} " \
+            && $(wc -l <"$TMP/manifest") == 9 ]] || parar VOLCADO_MANIFIESTO
+          decir "OK volcado clave=$VOLCADO"
+          # ---- 6) compose.env nuevo, atómico (temporal en /etc/uonify y mv); la copia anterior queda en el host.
+          install -m 0600 -o root -g root "$COMPOSE_ENV" "$ESTADO/$SELLO.compose.env"
+          [[ $(sha "$ESTADO/$SELLO.compose.env") == "$ENV_SHA" ]] || parar ENV_CAMBIADO
+          puerta_gasto   # otra vez, justo antes del cambio: el clips-worker reclama pasos solo, sin la api (README de platform:96)
+          FASE=cambiando NUEVO=/etc/uonify/.compose.env.$SELLO
+          R=$(python3 -I "$AYUDA" env "$COMPOSE_ENV" "$ApiDigestActual" "$ClipsDigestActual" "$EnvRestoSha" \
+            "$NUEVO" "$Digest" "$CLIPS_NUEVO") || parar "$(palabra "$R")"
+          mv -f "$NUEVO" "$COMPOSE_ENV"
+          R=$(python3 -I "$AYUDA" env "$COMPOSE_ENV" "$Digest" "$CLIPS_NUEVO" "$EnvRestoSha") || parar "$(palabra "$R")"
+          decir "OK compose_env_nuevo"
+          # ---- 7) up -d --no-deps del destino; --force-recreate: RestartCount 0 vale también con el mismo digest.
+          (( SECONDS < T_SANA - 30 )) || parar SIN_TIEMPO "segundos=$SECONDS"
+          timeout $(( T_SANA - SECONDS )) "${COMPOSE[@]}" --env-file "$COMPOSE_ENV" "${PERFIL[@]}" \
+            up -d --no-deps --force-recreate --pull never "${SERVICIOS[@]}" || parar UP
+          esperar_sana "$T_SANA" || parar API_NO_SANA
+          SIN_API=$(( SECONDS - T_PARADA ))
+          decir "OK servicios_recreados segundos_sin_api=$SIN_API"
+          # ---- 8) Observación: imagen = Digest, sin reinicios, api sana, 403/200 e intactos sin cambios.
+          FIN=$(( SECONDS + T_OBSERVA ))
+          while (( SECONDS < FIN )); do
+            listar || parar DOCKER
+            for s in "${SERVICIOS[@]}"; do
+              en_marcha "$s" "$Digest" && [[ $(campo "$s" 4) == 0 ]] || parar SERVICIO_NUEVO "servicio=$s"
+            done
+            [[ $(campo api 3) == healthy ]] || parar API_NO_SANA
+            [[ $(intactos) == "$INTACTOS_ANTES" ]] || parar INTACTOS_CAMBIADOS
+            [[ $(http) == 403 ]] || parar SIN_403
+            [[ $(http cabecera) == 200 ]] || parar SIN_200
+            sleep 15
+          done
+          decir "OK observacion segundos=$T_OBSERVA"
+          # ---- 10) Poda (quedan la nueva y las anteriores; rmi sin -f respeta las que usa un contenedor) y RESULTADO.
+          FINAL="RESULTADO=OK digest=$Digest destino=$Destino api_anterior=$ApiDigestActual clips=$CLIPS_NUEVO clips_anterior=$ClipsDigestActual volcado=$VOLCADO migraciones_nuevas=$NUEVAS segundos_sin_api=$SIN_API"
+          set +e; FASE=hecho PODADAS=0
+          for repo in api clips; do
+            read -r -a IDS <<<"$(timeout 30 "${DOCKER[@]}" images -q --no-trunc "$REG/uonify-dev/$repo" | sort -u | tr '\n' ' ')"
+            for id in "${IDS[@]}"; do  # dentro del plazo global: lo que quede, la próxima poda
+              case " $Digest $ApiDigestActual $ClipsDigestActual " in *" $id "*) continue ;; esac
+              [[ $id =~ $R_DIGEST ]] && (( SECONDS < T_LIMITE - 90 )) && timeout 60 "${DOCKER[@]}" rmi "$REG/uonify-dev/$repo@$id" && PODADAS=$(( PODADAS + 1 ))
+            done
+          done
+          decir "$FINAL podadas=$PODADAS"
+          terminar 0

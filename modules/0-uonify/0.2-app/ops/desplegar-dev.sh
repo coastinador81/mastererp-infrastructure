@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Uonify DEV · desplegar la api desde el Mac del dueño, con su usuario IAM (D-DESPLIEGUE-DESDE-MAC-20261124, F1.8).
+# Uso:  bash desplegar-dev.sh sha256:<digest>   el digest que deja la CI del backend en el resumen del run (F1.5b)
+#       bash desplegar-dev.sh --foto            solo la foto del host, sin tocar nada
+# Pasos:
+#   1) pone en SSM los dos documentos de ssm/ si no están o cambiaron en git;
+#   2) foto del host (uonify-dev-comprobar-v1, solo lectura): digests en marcha, compose, base y copias;
+#   3) la imagen nueva, bajada y nunca arrancada: FsManifiesto y HuellaImagen;
+#   4) uonify-dev-desplegar-v1 en Modo=ensayo (no toca servicios) y, si da ENSAYO_OK, en Modo=desplegar.
+# desplegar-v1 hace el volcado con la api parada, despliega por digest, comprueba la salud y vuelve atrás solo si
+# algo no arranca; nunca restaura la base. Destino=api (api, materials-worker y billing-worker) hasta F1.9.
+# Todo queda en ~/uonify-despliegues/<fecha>/ (sin secretos: los documentos nunca los imprimen). Sale con el código
+# de desplegar-v1: 0 bien, 3 paró sin cambios, 4 volvió atrás, 5 vuelta atrás fallida y 6 volvió atrás con la base
+# por delante; 1 si para antes de desplegar. Compatible con el bash 3.2 de macOS.
+set -euo pipefail
+export AWS_PAGER='' AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
+readonly INSTANCIA=i-0c7e4e7041a7cfc7e CUENTA=277352717693 COMPROBAR=uonify-dev-comprobar-v1 DESPLEGAR=uonify-dev-desplegar-v1
+AQUI=$(cd "$(dirname "$0")" && pwd)
+SALIDA="$HOME/uonify-despliegues/$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$SALIDA"
+
+di() { printf '%s\n' "$*"; }
+para() { di "PARADO: $*"; di "Detalle en $SALIDA"; exit 1; }
+
+case ${1:-} in
+  --foto) DIGEST=ninguno ;;
+  sha256:*) DIGEST=$1; [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || para "digest no válido: $DIGEST" ;;
+  *) di "Uso: bash desplegar-dev.sh sha256:<digest>   (o --foto)"; exit 1 ;;
+esac
+
+cuenta=$(aws sts get-caller-identity --query Account --output text) || para "el CLI de AWS no responde con tu usuario"
+[[ $cuenta == "$CUENTA" ]] || para "estás en la cuenta $cuenta, no en $CUENTA"
+
+json() {  # FICHERO CLAVE: el valor de una clave de primer nivel de un JSON, tal cual
+  python3 -I -c 'import json, sys; v = json.load(open(sys.argv[1])).get(sys.argv[2]); sys.stdout.write("" if v is None else str(v))' "$1" "$2"
+}
+
+asegurar() {  # NOMBRE FICHERO: el documento de SSM igual que el de git
+  local version
+  if aws ssm get-document --name "$1" --document-format YAML --output json >"$SALIDA/$1.actual.json" 2>/dev/null; then
+    json "$SALIDA/$1.actual.json" Content >"$SALIDA/$1.actual.yml"
+    if cmp -s "$SALIDA/$1.actual.yml" "$2"; then di "  $1: igual que git"; return 0; fi
+    if ! version=$(aws ssm update-document --name "$1" --document-format YAML --content "file://$2" \
+        --document-version '$LATEST' --query DocumentDescription.DocumentVersion --output text 2>"$SALIDA/$1.error"); then
+      grep -q DuplicateDocumentContent "$SALIDA/$1.error" || { cat "$SALIDA/$1.error" >&2; para "no se pudo poner al día $1"; }
+      version=$(aws ssm describe-document --name "$1" --query Document.LatestVersion --output text)
+    fi
+    aws ssm update-document-default-version --name "$1" --document-version "$version" >/dev/null
+    di "  $1: puesto al día (versión $version)"
+  else
+    aws ssm create-document --name "$1" --document-type Command --document-format YAML --content "file://$2" >/dev/null
+    di "  $1: creado"
+  fi
+  for _ in $(seq 1 30); do
+    [[ $(aws ssm describe-document --name "$1" --query Document.Status --output text) == Active ]] && return 0
+    sleep 2
+  done
+  para "$1 no queda activo en SSM"
+}
+
+correr() {  # DOCUMENTO PARÁMETROS NOMBRE: lanza el documento, espera y deja su salida en $SALIDA/NOMBRE.txt
+  local id estado=Pending
+  id=$(aws ssm send-command --instance-ids "$INSTANCIA" --document-name "$1" --document-version '$DEFAULT' \
+    --parameters "$2" --comment "uonify $3" --query Command.CommandId --output text)
+  for _ in $(seq 1 480); do  # hasta 40 min; desplegar-v1 tiene su propio plazo de 30
+    sleep 5
+    estado=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCIA" --query Status \
+      --output text 2>/dev/null) || estado=Pending
+    case $estado in Pending | InProgress | Delayed | Cancelling) ;; *) break ;; esac
+  done
+  aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCIA" --output json >"$SALIDA/$3.json"
+  json "$SALIDA/$3.json" StandardOutputContent >"$SALIDA/$3.txt"
+  CODIGO=$(json "$SALIDA/$3.json" ResponseCode)
+  ESTADO=$(json "$SALIDA/$3.json" Status)
+}
+
+valor() {  # NOMBRE ELEMENTO CLAVE: de la línea «OK <elemento> … CLAVE=valor»
+  awk -v e="OK $2 " -v k="$3=" 'index($0, e) == 1 { for (i = 3; i <= NF; i++) if (index($i, k) == 1) {
+    print substr($i, length(k) + 1); exit } }' "$SALIDA/$1.txt"
+}
+
+di "1/4 · Documentos de SSM"
+asegurar "$COMPROBAR" "$AQUI/ssm/$COMPROBAR.yml"
+[[ $DIGEST == ninguno ]] || asegurar "$DESPLEGAR" "$AQUI/ssm/$DESPLEGAR.yml"
+
+di "2/4 · Foto del host (solo lectura, 1-3 min)"
+correr "$COMPROBAR" '{"Digest":["ninguno"],"Repo":["api"],"Parte":["0"]}' foto
+grep -E '^(FALLO|PARAR)' "$SALIDA/foto.txt" | sed 's/^/  aviso: /' || true
+API_ACTUAL=$(valor foto compose_env API_DIGEST)
+CLIPS_ACTUAL=$(valor foto compose_env CLIPS_DIGEST)
+ENV_RESTO=$(valor foto compose_env EnvRestoSha)
+COMPOSE_SHA=$(valor foto ficheros ComposeSha)
+HUELLA_BASE=$(valor foto migraciones HuellaBase)
+di "  api en marcha: ${API_ACTUAL:-?} · base: $(valor foto migraciones filas) migraciones (última $(valor foto migraciones ultima))"
+edad=$(valor foto volcado nocturno_edad_s)
+[[ $edad =~ ^[0-9]+$ ]] && nocturna="hace $(( edad / 3600 )) h" || nocturna=${edad:-desconocida}
+di "  clips en curso: $(valor foto gasto running) · reservados: $(valor foto gasto reserved) · copia nocturna: $nocturna"
+di "  agente SSM: $(valor foto versiones agente_ssm) · almacén: $(valor foto versiones almacen) · killmode: $(valor foto agente killmode)"
+if [[ $DIGEST == ninguno ]]; then di "Foto hecha$([[ $ESTADO == Success ]] || echo ' con avisos (arriba)'). No se ha tocado nada."; exit 0; fi
+for v in API_ACTUAL CLIPS_ACTUAL; do [[ ${!v} =~ ^sha256:[0-9a-f]{64}$ ]] || para "la foto no trae $v"; done
+for v in ENV_RESTO COMPOSE_SHA HUELLA_BASE; do [[ ${!v} =~ ^[0-9a-f]{64}$ ]] || para "la foto no trae $v"; done
+
+di "3/4 · Imagen nueva, sin arrancarla (2-5 min)"
+correr "$COMPROBAR" "{\"Digest\":[\"$DIGEST\"],\"Repo\":[\"api\"],\"Parte\":[\"0\"]}" imagen
+grep -q "^OK imagen id=$DIGEST tipo=manifiesto" "$SALIDA/imagen.txt" || para "la imagen no está en uonify-dev/api o no es un manifiesto"
+FS=$(valor imagen listado FsManifiesto)
+HI=$(valor imagen listado HuellaImagen)
+[[ $FS =~ ^[0-9a-f]{64}$ && $HI =~ ^[0-9a-f]{64}$ ]] || para "la imagen no da FsManifiesto o HuellaImagen"
+di "  $(valor imagen listado entradas) ficheros en /app · migraciones de la imagen: huella ${HI:0:12}…"
+
+parametros() {  # MODO (todos los valores ya validados: solo hex y sha256)
+  printf '{"Modo":["%s"],"Destino":["api"],"Digest":["%s"],"FsManifiesto":["%s"],"HuellaImagen":["%s"],' "$1" "$DIGEST" "$FS" "$HI"
+  printf '"ApiDigestActual":["%s"],"ClipsDigestActual":["%s"],"ComposeSha":["%s"],"EnvRestoSha":["%s"],"HuellaBase":["%s"]}' \
+    "$API_ACTUAL" "$CLIPS_ACTUAL" "$COMPOSE_SHA" "$ENV_RESTO" "$HUELLA_BASE"
+}
+
+di "4/4 · Ensayo (no toca servicios) y despliegue"
+hora=$(date -u +%H)
+(( 10#$hora < 2 || 10#$hora >= 4 )) || para "entre las 02:00 y las 04:00 UTC no se despliega (copias nocturnas); vuelve a lanzarlo después"
+correr "$DESPLEGAR" "$(parametros ensayo)" ensayo
+sed 's/^/  /' "$SALIDA/ensayo.txt"
+grep -q '^ENSAYO_OK' "$SALIDA/ensayo.txt" || para "el ensayo no salió bien ($ESTADO, código ${CODIGO:-?}); no se ha tocado nada"
+correr "$DESPLEGAR" "$(parametros desplegar)" despliegue
+sed 's/^/  /' "$SALIDA/despliegue.txt"
+case ${CODIGO:-} in
+  0) di "LISTO: la api, materials-worker y billing-worker corren $DIGEST." ;;
+  3) di "PARADO sin cambios: la api sigue con la versión anterior y sana. Avisa al CEO con la línea PARAR de arriba." ;;
+  4) di "VUELTA ATRÁS: algo no arrancó y volvió solo a la versión anterior; la base no cambió. Avisa al CEO." ;;
+  6) di "VUELTA ATRÁS con la base por delante: no restaures nada; avisa al CEO, que mira huella_base." ;;
+  5) di "URGENTE: la vuelta atrás no terminó bien. Avisa al CEO ya." ;;
+  *) di "Resultado no reconocido ($ESTADO, código ${CODIGO:-?}). Avisa al CEO." ;;
+esac
+di "Detalle en $SALIDA"
+exit "${CODIGO:-1}"
