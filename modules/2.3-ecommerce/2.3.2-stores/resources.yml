@@ -494,6 +494,27 @@
         }
       }
     },
+    "PublicDeliveryMethodsRouteV2": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ExistingClientApiId"
+        },
+        "RouteKey": "GET /v1/storefront/delivery-methods",
+        "AuthorizationType": "NONE",
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "EcommercePublicIntegrationV2"
+              }
+            ]
+          ]
+        }
+      }
+    },
     "StorefrontIdentityClaimRouteV2": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
