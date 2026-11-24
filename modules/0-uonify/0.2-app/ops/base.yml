@@ -4,8 +4,10 @@ Description: >-
   uonify-dev-limite para los roles /uonify/, rol de servicio uonify-dev-cfn y presupuesto opcional.
 
 # ---------------------------------------------------------------------------------------------
-# F1.1 del diseño F1 (20-11-2026). Fusionar no despliega nada.
-# Lo crea el dueño una vez, con su sesión y su sí, desde un clon en dev, con el sha256 anotado y
+# F1.1 del diseño F1 (20-11-2026). Fusionar no despliega nada. Creado el 20-11 con protección
+# contra borrado. Desde el 24-11 (D-DESPLIEGUE-DESDE-MAC-20261124) lo pone al día el dueño desde su
+# Mac con ops/montaje-medida.sh: change set UPDATE con los parámetros que ya tiene.
+# Así se creó: una vez, con su sesión y su sí, desde un clon en dev, con el sha256 anotado y
 # el change set revisado por cibersegurity. Sin --role-arn: este stack crea el rol de servicio.
 #   aws cloudformation create-change-set --stack-name uonify-dev-ops-base --change-set-type CREATE
 #     --change-set-name f1-1-base --description "F1.1 base.yml sha256 <sha256>"
@@ -45,11 +47,12 @@ Conditions:
 Resources:
   # ------------------------------------------------------------------ límite de permisos
   # Techo de todos los roles /uonify/ de la CI (uonify-dev-cfn solo los crea con él). Un límite
-  # solo recorta: el Allow marca lo máximo, que es solo el bucket de artefactos de esta cuenta y
-  # ECR uonify-dev/api y /clips; cada bucket o repo nuevo de la CI lo añade el dueño aquí. Los
-  # Deny explícitos valen también frente a políticas de recurso que nombren al rol, que una
-  # denegación implícita del límite no frena. Sin Description: en IAM es inmutable y cambiarla
-  # reemplaza la política.
+  # solo recorta: el Allow marca lo máximo, que es el bucket de artefactos de esta cuenta, ECR
+  # uonify-dev/api y /clips y, para uonify-dev-gha-montaje (F2), el motor, el cubo de medida, la
+  # función de pruebas y sus logs; cada bucket, repo o función nueva de la CI lo añade el dueño
+  # aquí. Los otros roles no ganan nada: sus políticas no piden lo de F2. Los Deny explícitos
+  # valen también frente a políticas de recurso que nombren al rol, que una denegación implícita
+  # del límite no frena. Sin Description: en IAM es inmutable y cambiarla reemplaza la política.
   LimiteCi:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -78,7 +81,53 @@ Resources:
             Effect: Allow
             Action: ecr:GetAuthorizationToken
             Resource: "*"
-          # Ningún rol de CI despliega ni toca la EC2, SSM, KMS, CloudFront (y su KVS), Lambda,
+          # F2 (24-11-2026, D-MONTAJE-F2-ARRANQUE-20261124): lo justo de uonify-dev-gha-montaje.
+          # Subir y leer el motor (UpdateFunctionCode lee la imagen con quien llama), objetos del
+          # cubo de medida, usar la función de pruebas y leer sus logs. Nada de iam:PassRole.
+          - Sid: MaximoEcrMotor
+            Effect: Allow
+            Action:
+              - ecr:BatchCheckLayerAvailability
+              - ecr:InitiateLayerUpload
+              - ecr:UploadLayerPart
+              - ecr:CompleteLayerUpload
+              - ecr:PutImage
+              - ecr:BatchGetImage
+              - ecr:GetDownloadUrlForLayer
+              - ecr:DescribeImages
+            Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/uonify-dev-montaje/motor"
+          - Sid: MaximoCuboDeMedida
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:ListBucket
+            Resource:
+              - !Sub "arn:${AWS::Partition}:s3:::uonify-dev-montaje-medida-${AWS::AccountId}-${AWS::Region}"
+              - !Sub "arn:${AWS::Partition}:s3:::uonify-dev-montaje-medida-${AWS::AccountId}-${AWS::Region}/*"
+            Condition:
+              StringEquals:
+                s3:ResourceAccount: !Ref "AWS::AccountId"
+          - Sid: MaximoFuncionDeMedida
+            Effect: Allow
+            Action:
+              - lambda:InvokeFunction
+              - lambda:GetFunction
+              - lambda:GetFunctionConfiguration
+              - lambda:UpdateFunctionCode
+              - lambda:UpdateFunctionConfiguration
+            Resource:
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:uonify-dev-montaje-medida"
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:uonify-dev-montaje-medida:*"
+          - Sid: MaximoLogsDeMedida
+            Effect: Allow
+            Action:
+              - logs:FilterLogEvents
+              - logs:GetLogEvents
+            Resource:
+              - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/uonify-dev-montaje-medida"
+              - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/uonify-dev-montaje-medida:*"
+          # Ningún rol de CI despliega ni toca la EC2, SSM, KMS, CloudFront (y su KVS),
           # CloudFormation, Secrets Manager ni CodeBuild. ebs: lectura directa de snapshots.
           - Sid: DenegarServiciosDeControl
             Effect: Deny
@@ -91,11 +140,30 @@ Resources:
               - "kms:*"
               - "cloudfront:*"
               - "cloudfront-keyvaluestore:*"
-              - "lambda:*"
               - "cloudformation:*"
               - "secretsmanager:*"
               - "codebuild:*"
             Resource: "*"
+          # Lambda sigue negada entera salvo las 5 acciones de MaximoFuncionDeMedida en esa función:
+          # ni otras funciones ni capas, y en ella ni borrar, permisos, URL, alias, versiones,
+          # concurrencia ni etiquetas. Antes era "lambda:*" en DenegarServiciosDeControl.
+          - Sid: DenegarLambdaFueraDeLaFuncionDeMedida
+            Effect: Deny
+            Action: "lambda:*"
+            NotResource:
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:uonify-dev-montaje-medida"
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:uonify-dev-montaje-medida:*"
+          - Sid: DenegarEnLaFuncionDeMedidaLoDemas
+            Effect: Deny
+            NotAction:
+              - lambda:InvokeFunction
+              - lambda:GetFunction
+              - lambda:GetFunctionConfiguration
+              - lambda:UpdateFunctionCode
+              - lambda:UpdateFunctionConfiguration
+            Resource:
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:uonify-dev-montaje-medida"
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:uonify-dev-montaje-medida:*"
           - Sid: DenegarEscrituraCloudTrail
             Effect: Deny
             Action:
@@ -162,10 +230,12 @@ Resources:
   # ------------------------------------------------------------------ rol de servicio de CloudFormation
   # Ejecuta los change sets de ops/ci.yml. Va fuera de /uonify/ y sin el límite, que niega iam:*.
   # Solo gestiona roles /uonify/uonify-dev-gha-* y el bucket de artefactos. Prefijo y no /uonify/*:
-  # el InstanceRole y el DlmRole de uonify-dev-backend también están en /uonify/ y no llevan límite.
+  # el InstanceRole y el DlmRole de uonify-dev-backend y el rol de ejecución de la función de
+  # pruebas (resources.yml, F2) también están en /uonify/ y no llevan límite.
   # Quien opera un stack usa su rol de servicio aunque no tenga iam:PassRole. Por eso no se amplía:
-  # F1.2 y F1.6 llevan cada uno su propio rol, limitado a sus recursos. Regla: solo el dueño opera
-  # los stacks uonify-dev-ops-*; la identidad de despliegue de C3a, nunca.
+  # uonify-dev-ops-ecr y uonify-dev-recursos se operan con la sesión del dueño, sin rol de servicio
+  # (F1.6, que iba a llevar el suyo, se canceló el 24-11). Regla: solo el dueño opera los stacks
+  # uonify-dev-ops-* y uonify-dev-recursos, desde su Mac (D-DESPLIEGUE-DESDE-MAC-20261124).
   RolCloudFormation:
     Type: AWS::IAM::Role
     Properties:

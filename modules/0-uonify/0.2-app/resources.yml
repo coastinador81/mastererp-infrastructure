@@ -1,0 +1,219 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Uonify DEV, motor de montaje F2 (stack uonify-dev-recursos, eu-west-1): repo ECR
+  uonify-dev-montaje/motor, cubo de medida, grupo de logs, rol de ejecución y, con MotorDigest, la
+  función de pruebas uonify-dev-montaje-medida.
+
+# ---------------------------------------------------------------------------------------------
+# F2, paso 2 del plan (24-11-2026; D-MONTAJE-F2-ARRANQUE-20261124). Fusionar no despliega nada.
+# Va aquí y no en ops/: docs/FOLDER_STANDARD.md («Propiedad de recursos») pide declarar en el
+# resources.yml de la carpeta sus Lambdas, sus roles, sus grupos de logs y lo que solo usan ellas.
+# ops/ queda para la CI y la operación del host (excepción D6 del README).
+# Lo aplica el dueño desde su Mac con su usuario IAM (D-DESPLIEGUE-DESDE-MAC-20261124):
+#   bash ops/montaje-medida.sh                   todo menos la función (MotorDigest vacío)
+#   bash ops/montaje-medida.sh sha256:<digest>   además, la función con esa imagen
+# Sin --role-arn, como ops/ecr.yml: crea un rol que uonify-dev-cfn no puede crear (no es
+# uonify-dev-gha-*). Etiquetas del stack Project, Env y ManagedBy, que CloudFormation propaga.
+# - Repo y cubo: DeletionPolicy RetainExceptOnCreate (si falla la creación del stack, se borran y
+#   el segundo intento no choca con su nombre; después, borrar el stack los conserva) y
+#   UpdateReplacePolicy Retain, porque ese atributo solo admite Delete, Retain y Snapshot.
+# - El repo va SIN política de repositorio: la lectura de Lambda va en el rol de ejecución (en la
+#   misma cuenta basta uno de los dos lados). Si Lambda añade su sentencia al crear la función (el
+#   guion lo avisa), cualquier UPDATE que toque RepoMotor la borra: sin RepositoryPolicyText, el
+#   handler de CloudFormation llama a DeleteRepositoryPolicy. Entonces, el PR siguiente la declara
+#   aquí tal cual (Principal lambda.amazonaws.com, BatchGetImage y GetDownloadUrlForLayer, sin
+#   Resource) y, hasta ese PR, RepoMotor no se toca.
+# - La CI (uonify-dev-gha-montaje, ops/ci.yml) cambia el código y la configuración de la función
+#   (en el paso 6 sube la memoria a 10.240 MB y anota el tope si la cuenta no deja). Un UPDATE de
+#   este stack que toque la función puede devolverla a lo de aquí; la CI lo vuelve a ajustar.
+# - Solo vídeos sintéticos (decisión 3, D-MONTAJE-F2-DECISIONES-3-4-20261124): ni datos de clientes
+#   ni la api, la base o el producto. Sin VPC en F2 (D-MONTAJE-F2-ARRANQUE-20261124, c).
+# ---------------------------------------------------------------------------------------------
+
+Rules:
+  OnlyUonifyAccountInIreland:
+    Assertions:
+      - Assert: !And
+          - !Equals [!Ref "AWS::Region", eu-west-1]
+          - !Equals [!Ref "AWS::AccountId", "277352717693"]
+        AssertDescription: Solo se despliega en la cuenta 277352717693 y en eu-west-1 (D6).
+
+Parameters:
+  MotorDigest:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^sha256:[0-9a-f]{64}$"
+    Description: >-
+      Digest de la imagen del motor en uonify-dev-montaje/motor, el que deja la CI en el resumen
+      del run (sha256:<64 hex>). Vacío: no hay función. montaje-medida.sh conserva el anterior si
+      no se le pasa otro.
+
+Conditions:
+  ConFuncion: !Not [!Equals [!Ref MotorDigest, ""]]
+
+Resources:
+  # ------------------------------------------------------------------ repo del motor
+  # Lo llena la CI con git-<sha> (inmutables). Ciclo de vida: solo caduca lo que no lleva
+  # etiqueta, a los 7 días; las git-* se quedan (pocas y de unos cientos de MB).
+  RepoMotor:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: uonify-dev-montaje/motor
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EmptyOnDelete: false
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"Sin etiqueta: caduca a los 7 dias de subirse","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":7},"action":{"type":"expire"}}]}'
+
+  # ------------------------------------------------------------------ cubo de medida
+  # Entradas y salidas sintéticas de los casos, recibos y marcas. Lo usa la CI; la función, solo por
+  # URL prefirmadas. Privado, SSE-S3 (el límite niega kms:* a la CI) con SSE-C bloqueado, como el de
+  # artefactos, solo TLS y sin versiones: todo caduca a los 14 días y las subidas por partes a
+  # medias, al día.
+  CuboMedida:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "uonify-dev-montaje-medida-${AWS::AccountId}-${AWS::Region}"
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BlockedEncryptionTypes:
+              EncryptionType:
+                - SSE-C
+      LifecycleConfiguration:
+        Rules:
+          - Id: caduca-a-los-14-dias
+            Status: Enabled
+            ExpirationInDays: 14
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  PoliticaCuboMedida:
+    Type: AWS::S3::BucketPolicy
+    # Se conserva con el cubo, para que siga siendo solo TLS tras borrar el stack.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref CuboMedida
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenegarSinTls
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt CuboMedida.Arn
+              - !Sub "${CuboMedida.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # ------------------------------------------------------------------ logs de la función
+  # El grupo que usa Lambda por defecto, creado antes que la función: su rol no puede crearlo.
+  GrupoLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/uonify-dev-montaje-medida
+      RetentionInDays: 30
+
+  # ------------------------------------------------------------------ rol de ejecución
+  # En /uonify/ y sin el límite uonify-dev-limite, que no admite escribir logs (como el
+  # InstanceRole del host). No empieza por uonify-dev-gha-, así que uonify-dev-cfn no lo toca.
+  # Solo escribe en su grupo y lee el motor. Sin S3, como pide el plan (paso 2): la función baja y
+  # sube por URL que firma la CI (paso 9), así que sus credenciales no alcanzan el cubo.
+  RolEjecucion:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: uonify-dev-montaje-medida-ejecucion
+      Path: /uonify/
+      Description: Rol de ejecución de la función de pruebas uonify-dev-montaje-medida (F2); sus logs y leer el motor
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: uonify-dev-montaje-medida-ejecucion
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EscribirSusLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${GrupoLogs}:*"
+              - Sid: LeerElMotor
+                Effect: Allow
+                Action:
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource: !GetAtt RepoMotor.Arn
+
+  # ------------------------------------------------------------------ función de pruebas
+  # Solo con MotorDigest. Imagen por digest, arm64, sin VPC y sin concurrencia reservada (la
+  # cuenta pide dejar 100 sin reservar). Arranca con 3.008 MB; plazo de 1.800 s y /tmp de
+  # 10.240 MB, los máximos de Lambda sin Managed Instances.
+  FuncionMedida:
+    Type: AWS::Lambda::Function
+    Condition: ConFuncion
+    Properties:
+      FunctionName: uonify-dev-montaje-medida
+      Description: Pruebas F2 del motor de montaje con vídeos sintéticos; la CI cambia su código y su memoria
+      PackageType: Image
+      Code:
+        ImageUri: !Sub "${RepoMotor.RepositoryUri}@${MotorDigest}"
+      Architectures:
+        - arm64
+      MemorySize: 3008
+      Timeout: 1800
+      EphemeralStorage:
+        Size: 10240
+      Role: !GetAtt RolEjecucion.Arn
+      LoggingConfig:
+        LogFormat: Text
+        LogGroup: !Ref GrupoLogs
+
+  # Invocación asíncrona sin reintentos y con 60 s de margen: un caso que falla no se repite solo
+  # ni se cobra dos veces.
+  ConfigAsincrona:
+    Type: AWS::Lambda::EventInvokeConfig
+    Condition: ConFuncion
+    Properties:
+      FunctionName: !Ref FuncionMedida
+      Qualifier: $LATEST
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 60
+
+Outputs:
+  RepoMotorUri:
+    Description: URI del repo del motor; la CI sube aquí git-<sha>
+    Value: !GetAtt RepoMotor.RepositoryUri
+  CuboMedidaNombre:
+    Value: !Ref CuboMedida
+  GrupoLogsNombre:
+    Value: !Ref GrupoLogs
+  RolEjecucionArn:
+    Value: !GetAtt RolEjecucion.Arn
+  FuncionMedidaArn:
+    Condition: ConFuncion
+    Value: !GetAtt FuncionMedida.Arn
