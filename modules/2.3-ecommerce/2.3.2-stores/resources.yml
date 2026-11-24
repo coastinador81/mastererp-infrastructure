@@ -540,6 +540,27 @@
         }
       }
     },
+    "PublicDeliveryQuotesRouteV2": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ExistingClientApiId"
+        },
+        "RouteKey": "POST /v1/storefront/delivery-quotes",
+        "AuthorizationType": "NONE",
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "EcommercePublicIntegrationV2"
+              }
+            ]
+          ]
+        }
+      }
+    },
     "StorefrontIdentityClaimRouteV2": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
