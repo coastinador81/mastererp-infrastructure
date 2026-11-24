@@ -245,8 +245,9 @@ if [[ -n $(py salida "$SALIDA/$RECURSOS.despues.json" FuncionMedidaArn) ]]; then
       # Mismo digest que la vez anterior: CloudFormation no ve cambios ni corrige lo que cambió la CI.
       di "  aviso: la función corre ${f_imagen##*@}, no $DIGEST (la habrá cambiado la CI). Con el mismo digest, CloudFormation no la devuelve; no es un fallo."
     fi
-    # Si Lambda añadió su sentencia al repo, un UPDATE que toque RepoMotor la borraría: el PR
-    # siguiente la declara tal cual en resources.yml (RepositoryPolicyText).
+    # La sentencia que Lambda añadió al repo al crear la función (24-11) va declarada tal cual en
+    # resources.yml (RepositoryPolicyText). El aviso sale haya la política que haya; que la compare
+    # con la declarada queda para un PR aparte.
     if aws ecr get-repository-policy --repository-name "$REPO" --output json >"$SALIDA/politica-repo.json" \
         2>"$SALIDA/politica-repo.error"; then
       di "  aviso: Lambda puso una política en $REPO (guardada en politica-repo.json); pásasela al CEO"

@@ -17,12 +17,11 @@ Description: >-
 # - Repo y cubo: DeletionPolicy RetainExceptOnCreate (si falla la creación del stack, se borran y
 #   el segundo intento no choca con su nombre; después, borrar el stack los conserva) y
 #   UpdateReplacePolicy Retain, porque ese atributo solo admite Delete, Retain y Snapshot.
-# - El repo va SIN política de repositorio: la lectura de Lambda va en el rol de ejecución (en la
-#   misma cuenta basta uno de los dos lados). Si Lambda añade su sentencia al crear la función (el
-#   guion lo avisa), cualquier UPDATE que toque RepoMotor la borra: sin RepositoryPolicyText, el
-#   handler de CloudFormation llama a DeleteRepositoryPolicy. Entonces, el PR siguiente la declara
-#   aquí tal cual (Principal lambda.amazonaws.com, BatchGetImage y GetDownloadUrlForLayer, sin
-#   Resource) y, hasta ese PR, RepoMotor no se toca.
+# - Política del repo: la sentencia que Lambda puso sola al crear la función el 24-11 (el dueño
+#   puede Get y SetRepositoryPolicy; el guion la guardó en politica-repo.json), declarada tal cual
+#   en RepositoryPolicyText. Sin ella, cualquier UPDATE que toque RepoMotor la borraría: sin esa
+#   propiedad, el handler de CloudFormation llama a DeleteRepositoryPolicy. Quitarla de aquí la
+#   borra en ECR en el siguiente UPDATE. La lectura del rol de ejecución se queda.
 # - La CI (uonify-dev-gha-montaje, ops/ci.yml) cambia el código y la configuración de la función
 #   (en el paso 6 sube la memoria a 10.240 MB y anota el tope si la cuenta no deja). Un UPDATE de
 #   este stack que toque la función puede devolverla a lo de aquí; la CI lo vuelve a ajustar.
@@ -69,10 +68,29 @@ Resources:
       EmptyOnDelete: false
       LifecyclePolicy:
         LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"Sin etiqueta: caduca a los 7 dias de subirse","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":7},"action":{"type":"expire"}}]}'
+      # La que puso Lambda el 24-11, tal cual: Version 2008-10-17, su Sid, su principal de servicio,
+      # sus 5 acciones y su condición (funciones de esta cuenta y región). Sin Resource: ECR lo
+      # rechaza en una política de repositorio. Cambiarla, solo copiando lo que ponga Lambda.
+      RepositoryPolicyText:
+        Version: "2008-10-17"
+        Statement:
+          - Sid: LambdaECRImageRetrievalPolicy
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action:
+              - ecr:BatchGetImage
+              - ecr:GetDownloadUrlForLayer
+              - ecr:SetRepositoryPolicy
+              - ecr:DeleteRepositoryPolicy
+              - ecr:GetRepositoryPolicy
+            Condition:
+              StringLike:
+                aws:sourceArn: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*"
 
   # ------------------------------------------------------------------ cubo de medida
   # Entradas y salidas sintéticas de los casos, recibos y marcas. Lo usa la CI; la función, solo por
-  # URL prefirmadas. Privado, SSE-S3 (el límite niega kms:* a la CI) con SSE-C bloqueado, como el de
+  # URL prefirmadas. Privado, SSE-S3 (el límite niega KMS a la CI) con SSE-C bloqueado, como el de
   # artefactos, solo TLS y sin versiones: todo caduca a los 14 días y las subidas por partes a
   # medias, al día.
   CuboMedida:

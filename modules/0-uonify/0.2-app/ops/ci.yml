@@ -24,8 +24,9 @@ Description: >-
 # IMPORT de los dos y después un UPDATE (vuelta atrás del plan de F1.1).
 # El límite uonify-dev-limite impide a estos roles desplegar o tocar la EC2, SSM, KMS,
 # CloudFront, CloudFormation, Secrets Manager, CodeBuild y Lambda; de Lambda solo deja a
-# uonify-dev-gha-montaje 5 acciones sobre la función de pruebas. ECR uonify-dev/api y /clips
-# ya existen fuera de cualquier stack: su IMPORT es F1.2, no este stack.
+# uonify-dev-gha-montaje 5 acciones sobre la función de pruebas y, de KMS, lo que Lambda pide con
+# su sesión sobre la clave de Lambda. ECR uonify-dev/api y /clips ya existen fuera de cualquier
+# stack: su IMPORT es F1.2, no este stack.
 # C1a: la confianza exige actor_id 201381683 (cuenta uonify). Es deliberado: un push o un PR de
 # otra cuenta del equipo no obtiene credenciales de AWS y sus pasos con AWS fallan.
 # C1b: el sub lleva los IDs numéricos de la cuenta y del repo (formato inmutable, sonda F1.0), y
@@ -84,8 +85,8 @@ Resources:
   # If-None-Match deja reescribir la clave: por eso ciclo de vida, replicación y Object Lock solo
   # los configura el dueño, y no entra replicación. Hasta K, los administradores de la cuenta
   # compartida aún pueden saltárselo (riesgo 4 del diseño F1). SSE-S3 y no KMS, porque el límite
-  # niega kms:* a los roles de la CI. Se conserva al borrar el stack (es evidencia), salvo si
-  # falla la creación.
+  # niega KMS a los roles de la CI (solo deja lo que pide Lambda). Se conserva al borrar el stack
+  # (es evidencia), salvo si falla la creación.
   BucketArtefactos:
     Type: AWS::S3::Bucket
     DeletionPolicy: RetainExceptOnCreate
@@ -409,6 +410,24 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:uonify-dev-montaje-medida"
                   - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:uonify-dev-montaje-medida:*"
+              # UpdateFunctionCode: Lambda llama a KMS con esta sesión sobre la clave con que cifra
+              # la imagen optimizada (la ARN del error del 24-11; casi seguro alias aws/lambda, sin
+              # comprobar aún en AWS). Lo mismo que MaximoKmsViaLambda en base.yml: solo esa clave y
+              # solo a través de Lambda; el límite niega lo demás de KMS.
+              - Sid: KmsViaLambda
+                Effect: Allow
+                Action:
+                  - kms:DescribeKey
+                  - kms:CreateGrant
+                  - kms:Decrypt
+                  - kms:Encrypt
+                  - kms:GenerateDataKey
+                  - kms:GenerateDataKeyWithoutPlaintext
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/2646b1a4-4558-45e9-ab45-516d99706432"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "lambda.${AWS::Region}.amazonaws.com"
+                    kms:CallerAccount: !Ref "AWS::AccountId"
               - Sid: LeerSusLogs
                 Effect: Allow
                 Action:
