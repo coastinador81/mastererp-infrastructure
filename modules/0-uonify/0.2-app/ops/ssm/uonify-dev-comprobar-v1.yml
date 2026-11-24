@@ -1,0 +1,500 @@
+# Uonify DEV · F1.6 · uonify-dev-comprobar-v1 (Command, schemaVersion 2.2): corre como root en i-0c7e4e7041a7cfc7e.
+schemaVersion: '2.2'
+description: >-
+  Uonify DEV (F1.6): foto de solo lectura del host y, con Digest, una imagen de uonify-dev/* creada y nunca arrancada
+  (FsManifiesto, HuellaImagen y el listado de app/ en partes gzip+base64), sin texto de la imagen ni secretos.
+parameters:
+  Digest:
+    type: String
+    description: 'ninguno (solo la foto del host) o el digest de la imagen: sha256 y 64 hex.'
+    allowedPattern: '^(ninguno|sha256:[0-9a-f]{64})$'
+    interpolationType: ENV_VAR
+  Repo:
+    type: String
+    description: 'Repositorio de ECR uonify-dev/<Repo>: api, clips o conv. Con Digest=ninguno no se usa.'
+    allowedPattern: '^(api|clips|conv)$'
+    interpolationType: ENV_VAR
+  Parte:
+    type: String
+    description: 'Parte del listado de app/ (0 a 9; 20.000 caracteres de gzip+base64). Con Digest=ninguno no se usa.'
+    allowedPattern: '^[0-9]$'
+    interpolationType: ENV_VAR
+mainSteps:
+  - action: aws:runShellScript
+    name: comprobar
+    inputs:
+      timeoutSeconds: '900'
+      runCommand:
+        - |
+          #!/bin/bash -p
+          set +x
+          # uonify-dev-comprobar-v1 (F1.6): foto de solo lectura del host de DEV y, con Digest, la imagen
+          # uonify-dev/<Repo>@<Digest> sin arrancarla. Corre como root por SSM. A la salida de SSM (se corta en 24.000
+          # caracteres) solo van «OK …», «FALLO …», la parte opaca del listado y, al final, FOTO_OK o «PARAR:<CÓDIGO> …»
+          # (salida 2 o 3): nunca texto de la imagen ni secretos (F16-SEG-09). Lo de docker, ctr, psql y el lector va al
+          # diagnóstico del host (root, 0600). No cambia servicios, configuración, la base ni secretos; no arranca nada.
+          # -p: sin BASH_ENV ni funciones del entorno. Sin bash (shebang ignorado, SUPUESTO H1.6), para aquí.
+          [ -n "${BASH_VERSION:-}" ] || { echo 'PARAR:SIN_BASH'; exit 3; }
+          set -Eeuo pipefail
+          trap '' PIPE # si el agente se va a mitad (refresco del snap, H1.2), escribir en fd 3 falla sin matar el guion
+          umask 077
+          cd /
+          if [[ -n ${HOME:-} ]]; then HOME_VACIO=no; else HOME_VACIO=si; fi
+          export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8
+          # Entorno limpio para docker, aws y el ayudante: nada del agente (DOCKER_HOST, DOCKER_CONTEXT…) manda (H2.4).
+          LIMPIO=(env -i PATH="$PATH" HOME=/root DOCKER_CONFIG=/root/.docker LC_ALL=C.UTF-8 AWS_REGION=eu-west-1
+            AWS_DEFAULT_REGION=eu-west-1 AWS_PAGER= AWS_CLI_AUTO_PROMPT=off)
+          readonly LECTOR_SHA256=f61191e672c9b105d2c9f38db6ad29f587e99576219dd814d6c923bd45c0bdb8
+          readonly ECR=277352717693.dkr.ecr.eu-west-1.amazonaws.com/uonify-dev ESTADO=/var/lib/uonify-despliegue
+          readonly RE_DIGEST='^(ninguno|sha256:[0-9a-f]{64})$' RE_REPO='^(api|clips|conv)$' RE_PARTE='^[0-9]$'
+          readonly LIMITE=$((SECONDS + 720)) # plazo propio: limpia y avisa antes de los 900 s de timeoutSeconds
+          INICIO=$(date -u +%Y%m%dT%H%M%SZ)
+          readonly INICIO NOMBRE=uonify-comprobar-$INICIO DIAG=$ESTADO/comprobar-$INICIO.diag
+          PARADO=0 FALLOS=0 LINEA=0 T=0 TMPD='' CREADO=no BAJADA=no REF='' DIGEST=''
+          # Salida de SSM (fd 3): solo sal(); lo demás, al diagnóstico (F16-SEG-09), en la carpeta de desplegar.
+          install -d -m 0700 -o root -g root "$ESTADO" && : >>"$DIAG" || { echo 'PARAR:SIN_DIAGNOSTICO'; exit 3; }
+          exec 3>&1 1>>"$DIAG" 2>&1
+          sal() { printf '%s\n' "$*" >&3 2>/dev/null || true; printf '%s %s\n' "$(date -u +%T)" "$*" >&2; }
+          parar() { sal "PARAR:$*"; PARADO=3; exit 3; }
+          plazo() { T=$((LIMITE - SECONDS)); if ((T > $1)); then T=$1; fi; if ((T < 10)); then parar PLAZO; fi; }
+          ayudante() { # plazo orden args…: su salida es segura por construcción y pasa entera; 3 = ya escribió PARAR
+            local estado=0
+            plazo "$1"
+            shift
+            timeout -k 5 "$T" "${LIMPIO[@]}" python3 -I -u "$TMPD/ayudante.py" "$@" >"$TMPD/salida" || estado=$?
+            cat "$TMPD/salida" >&3
+            FALLOS=$((FALLOS + $(grep -c '^FALLO ' "$TMPD/salida" || true)))
+            if ((estado == 3)); then PARADO=3; exit 3; elif ((estado != 0)); then parar AYUDANTE "orden=$1 estado=$estado"; fi
+          }
+          en_uso() { # ¿la usa algún contenedor? Si no se sabe, sí: entonces se conserva
+            [[ $(timeout 60 "${LIMPIO[@]}" python3 -I "$TMPD/ayudante.py" en_uso "$DIGEST" || true) != no ]]
+          }
+          limpiar() { # siempre: el contenedor creado y la imagen que bajó esta ejecución, si nadie la usa
+            local estado=$?
+            set +e
+            if [[ $CREADO == si ]]; then timeout 30 "${LIMPIO[@]}" docker rm -f -v "$NOMBRE" >/dev/null 2>&1; fi
+            if [[ $BAJADA == si ]] && ! en_uso; then timeout 60 "${LIMPIO[@]}" docker image rm "$REF" >/dev/null 2>&1; fi
+            if [[ -n $TMPD ]]; then rm -rf "$TMPD"; fi
+            if ((estado != 0 && PARADO == 0)); then sal "PARAR:INESPERADO linea=$LINEA"; PARADO=3; fi
+            if ((estado != 0)); then exit "$PARADO"; fi  # 2 = parámetros, 3 = cualquier otro PARAR
+          }
+          trap 'LINEA=$LINENO' ERR
+          trap limpiar EXIT
+          trap 'parar SENAL' HUP INT TERM
+
+          # Parámetros: SSM_<Nombre> (ENV_VAR; sin ellos, para: SUPUESTO H1.3), revalidados con su allowedPattern.
+          for P in Digest:"$RE_DIGEST" Repo:"$RE_REPO" Parte:"$RE_PARTE"; do
+            V=SSM_${P%%:*}
+            if [[ -z ${!V+x} ]]; then sal "PARAR:FALTA_PARAMETRO nombre=${P%%:*}"; PARADO=2; exit 2; fi
+            if [[ ! ${!V} =~ ${P#*:} ]]; then sal "PARAR:PARAMETRO_INVALIDO nombre=${P%%:*}"; PARADO=2; exit 2; fi
+          done
+          readonly DIGEST=$SSM_Digest REPO=$SSM_Repo PARTE=$SSM_Parte
+          sal "OK parametros Digest=$DIGEST Repo=$REPO Parte=$PARTE diag=$DIAG"
+          # Un despliegue o una foto a la vez: el mismo cerrojo que uonify-dev-desplegar-v1, en /run (root 0755, H13.3).
+          exec 9>/run/uonify-despliegue.lock
+          flock -n 9 || parar OCUPADO
+          sal 'OK cerrojo'
+
+          # Lector fijado por REA (2.a y 3.b): bytes exactos de platform ci/lector_tar.py, comprobados antes de usarlo.
+          TMPD=$(mktemp -d /tmp/uonify-comprobar.XXXXXX)
+          cat >"$TMPD/lector_tar.py" <<'FIN_LECTOR'
+          #!/usr/bin/env python3
+          """FsManifiesto (paso F1.5a del plan F1): lo que hay bajo un prefijo del tar de `docker export`.
+
+          Uso: docker export <contenedor creado y nunca arrancado> | python3 -I lector_tar.py app/
+          Solo usa la biblioteca estándar del python3 del host: nada de la imagen se ejecuta (condición 2.a de
+          REA). REA corre este mismo fichero, fijado por su sha256, contra la imagen que descarga (su P3).
+          Forma canónica (condición 3.b de REA), una línea por entrada, ordenadas por ruta y sin mtime:
+            f <modo> <uid>:<gid> <tamaño> <sha256> <ruta>   fichero normal
+            d <modo> <uid>:<gid> - - <ruta>/                carpeta
+            l <modo> <uid>:<gid> - <destino> <ruta>         enlace simbólico
+            h <modo> <uid>:<gid> - <destino> <ruta>         enlace duro
+            ? <modo> <uid>:<gid> - <tipo> <ruta>            cualquier otro tipo
+          El modo va en octal de 4 cifras. Un .pyc o un __pycache__ no está en git: si la imagen lo trae, sale
+          aquí y no en esperado_app.py, y el diff lo enseña. Para con una ruta repetida o con espacios, comillas,
+          barras invertidas o caracteres de control, que romperían la forma canónica.
+          """
+          import hashlib
+          import re
+          import sys
+          import tarfile
+
+          RARA = re.compile(r'[\s"\\\x00-\x1f\x7f]')
+
+
+          def fallo(mensaje):
+              sys.exit(f'FALLO: {mensaje}')
+
+
+          def main():
+              if len(sys.argv) != 2 or not sys.argv[1].endswith('/') or sys.argv[1].startswith('/'):
+                  print('uso: lector_tar.py <prefijo relativo terminado en />  (tar por la entrada estándar)',
+                        file=sys.stderr)
+                  return 2
+              prefijo, filas = sys.argv[1], {}
+              with tarfile.open(fileobj=sys.stdin.buffer, mode='r|') as tar:
+                  for miembro in tar:
+                      ruta = miembro.name[2:] if miembro.name.startswith('./') else miembro.name
+                      ruta = ruta.strip('/') + ('/' if miembro.isdir() else '')
+                      if not ruta.startswith(prefijo):
+                          continue
+                      if RARA.search(ruta) or RARA.search(miembro.linkname or ''):
+                          fallo(f'ruta o destino con espacios, comillas o caracteres de control: {ruta!r}')
+                      if ruta in filas:
+                          fallo(f'ruta repetida en el tar: {ruta}')
+                      base = f'{miembro.mode & 0o7777:04o} {miembro.uid}:{miembro.gid}'
+                      if miembro.isreg():
+                          suma, datos = hashlib.sha256(), tar.extractfile(miembro)
+                          for bloque in iter(lambda: datos.read(1 << 20), b''):
+                              suma.update(bloque)
+                          filas[ruta] = f'f {base} {miembro.size} {suma.hexdigest()} {ruta}'
+                      elif miembro.isdir():
+                          filas[ruta] = f'd {base} - - {ruta}'
+                      elif miembro.issym():
+                          filas[ruta] = f'l {base} - {miembro.linkname} {ruta}'
+                      elif miembro.islnk():
+                          filas[ruta] = f'h {base} - {miembro.linkname} {ruta}'
+                      else:
+                          filas[ruta] = f'? {base} - {miembro.type.decode("latin-1")!r} {ruta}'
+              sys.stdout.write(''.join(filas[ruta] + '\n' for ruta in sorted(filas)))
+              return 0
+
+
+          if __name__ == '__main__':
+              sys.exit(main())
+          FIN_LECTOR
+          cat >"$TMPD/ayudante.py" <<'FIN_AYUDANTE'
+          """Ayudante de uonify-dev-comprobar-v1 (F1.6): python3 del host, nunca herramientas de la imagen (2.a de REA). Solo
+          escribe sha256, digests, recuentos, segundos y valores que casan con una expresión fija o son constantes de aquí;
+          los errores, a stderr (diagnóstico). Sale con 3 tras escribir PARAR."""
+          import base64, calendar, glob, gzip, hashlib, json, os, re, ssl, subprocess, sys, time, traceback
+
+          ECR = '277352717693.dkr.ecr.eu-west-1.amazonaws.com/uonify-dev/'
+          SERVICIOS = ('db', 'redis', 'mailpit', 'api', 'conversation-worker', 'materials-worker', 'billing-worker',
+                       'clips-worker', 'nginx')
+          # Config de arranque de DEV que fija REA (README del backend:122; valores de ci/imagen.py:43-52). De Env solo
+          # sale en claro una entrada idéntica a una de estas: entonces es la constante, no texto de la imagen.
+          ENV_DEV = ('PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'LANG=C.UTF-8',
+                     'GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305', 'PYTHON_VERSION=3.12.15',
+                     'PYTHON_SHA256=c2c4321961fab0fb999d66e0cecf521c2ab3994c7992873ea99e306c1094fd5a',
+                     'PYTHONDONTWRITEBYTECODE=1', 'PYTHONUNBUFFERED=1', 'PIP_DISABLE_PIP_VERSION_CHECK=1')
+          NOMBRES_DEV = tuple(entrada.partition('=')[0] for entrada in ENV_DEV)
+          ARRANQUE_DEV = (('Entrypoint', None), ('Cmd', ['python', '-m', 'app.run']), ('User', 'uonify'), ('WorkingDir', '/app'))
+          DIGEST, VERSION, FECHA = r'sha256:[0-9a-f]{64}', r'[0-9]+(?:\.[0-9]+){1,3}', r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}'
+          MIGRACION = rb'[0-9]{3}_[a-z0-9]+(?:_[a-z0-9]+)*\.sql'
+          TROZO = 20000  # caracteres de gzip+base64 por parte: la salida de SSM se corta en 24.000
+          # SQL fijo, sin nada interpolado; psql() abre la sesión en solo lectura y con plazo.
+          SQL_MIGRACIONES = "SELECT checksum || '  ' || name FROM schema_migrations ORDER BY name COLLATE \"C\""
+          SQL_GASTO = ("SELECT (SELECT count(*) FROM creative_execution_attempts WHERE status = 'running'), "
+                       "(SELECT count(*) FROM creative_generation_attempts WHERE status = 'reserved')")
+          # Próxima renovación: SUPUESTO H9.2 (fin de periodo de la suscripción de Stripe), hasta que la fije el CEO.
+          SQL_RENOVACION = ("SELECT coalesce(to_char(min(period_end) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), "
+                            "'ninguna') FROM billing_subscriptions WHERE status IN ('trialing', 'active', 'past_due') "
+                            "AND NOT cancel_at_period_end AND period_end > now()")
+
+          # ---- Huellas comunes con uonify-dev-desplegar-v1: mismas funciones, comparables línea a línea ----
+          def fs_manifiesto(listado):
+              """FsManifiesto: sha256 de los bytes que escribe lector_tar.py (forma canónica de app/, 3.b de REA)."""
+              return hashlib.sha256(listado).hexdigest()
+          def huella_imagen(listado):
+              """HuellaImagen (precisión 2 de REA): de cada línea del listado bajo app/migrations/, «<sha256>  <nombre
+              base>» + LF, en el orden del listado (por ruta, que es por nombre), y su sha256: la fórmula de
+              empaquetar.py. None si allí hay algo que no sea la carpeta o un fichero f con nombre NNN_<tema>.sql."""
+              manifiesto = b''
+              for linea in listado.split(b'\n')[:-1]:
+                  campos = linea.split(b' ')
+                  if campos[-1].startswith(b'app/migrations/') and campos[-1] != b'app/migrations/':
+                      nombre = campos[-1][len(b'app/migrations/'):]
+                      if len(campos) != 6 or campos[0] != b'f' or not re.fullmatch(rb'[0-9a-f]{64}', campos[4]) \
+                              or not re.fullmatch(MIGRACION, nombre):
+                          return None
+                      manifiesto += campos[4] + b'  ' + nombre + b'\n'
+              return hashlib.sha256(manifiesto).hexdigest()
+          def huella_base(filas):
+              """HuellaBase (H6.5): sha256 de lo que da psql -A -t con SQL_MIGRACIONES, «<checksum>  <name>» + LF por
+              fila en orden C: la misma fórmula que HuellaImagen y que la huella de migrations.lock."""
+              return hashlib.sha256(filas).hexdigest()
+          def env_resto_sha(datos):
+              """De compose.env, los tres *_DIGEST y EnvRestoSha: el sha256 de sus bytes sin las líneas API_DIGEST y
+              CLIPS_DIGEST (cada una con su LF). Exige la forma de H2.3 o lanza ValueError: sin CR ni NUL, LF final y
+              cada *_DIGEST definida una sola vez y como NOMBRE=sha256:<64 hex>, sin export, comillas ni espacios."""
+              lineas = datos.split(b'\n')
+              definidas = [l for l in lineas if re.fullmatch(rb'\s*(?:export\s+)?(?:API|CLIPS|CONV)_DIGEST\s*=.*', l)]
+              digests = dict(l.decode().split('=', 1) for l in definidas
+                             if re.fullmatch(rb'(?:API|CLIPS|CONV)_DIGEST=sha256:[0-9a-f]{64}', l))
+              if b'\r' in datos or b'\0' in datos or lineas[-1] != b'' or len(definidas) != 3 or len(digests) != 3:
+                  raise ValueError('compose.env sin la forma de H2.3')
+              resto = b''.join(l + b'\n' for l in lineas[:-1] if not re.fullmatch(rb'(?:API|CLIPS)_DIGEST=.*', l))
+              return digests, hashlib.sha256(resto).hexdigest()
+
+          # ---- Utilidades ----
+          def orden(*argumentos, plazo=60):  # orden del host, sin shell y con plazo; su stderr va al diagnóstico
+              return subprocess.run(argumentos, stdout=subprocess.PIPE, check=True, timeout=plazo).stdout
+          def intenta(funcion):  # el valor, o None si falla (el detalle, al diagnóstico)
+              try:
+                  return funcion()
+              except Exception:
+                  traceback.print_exc()
+          def casa(patron, valor):
+              return valor if isinstance(valor, str) and re.fullmatch(patron, valor) else None
+          def emite(item, pares):  # «OK <item> clave=valor…»; si falta un valor, «FALLO …» con «desconocido»
+              falta = any(valor is None for _, valor in pares)
+              print(' '.join(['FALLO' if falta else 'OK', item] + [f'{c}={"desconocido" if v is None else v}' for c, v in pares]))
+          def parar(codigo, datos=''):
+              print(f'PARAR:{codigo} {datos}'.rstrip())
+              return 3
+          def inspecciona(tipo, *lista):  # docker <tipo> inspect (JSON, sin plantillas) de los IDs de la orden de lista
+              ids = sorted(set(orden('docker', *lista).decode().split()))
+              return json.loads(orden('docker', tipo, 'inspect', *ids)) if ids else []
+          def psql(db, sql):  # SELECT fijo en el db en marcha, por su socket, como uid 70 y en sesión de solo lectura
+              return orden('docker', 'exec', '-u', '70:70', '-e', 'PGCLIENTENCODING=UTF8',
+                           '-e', 'PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=15000', db,
+                           'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-U', 'uonify', '-d', 'uonify', '-c', sql)
+          def blob(digest):  # bytes de un blob del almacén containerd de Docker (espacio moby), comprobados por sha256
+              datos = orden('ctr', '-n', 'moby', 'content', 'get', digest)
+              if 'sha256:' + hashlib.sha256(datos).hexdigest() != digest:
+                  raise ValueError('el blob no casa con su digest')
+              return datos
+
+          # ---- Paso 1: foto del host (completa con Digest=ninguno; con Digest, solo la línea de versiones) ----
+          def foto(modo, bash, home_vacio):
+              info = intenta(lambda: json.loads(orden('docker', 'info', '--format', 'json', plazo=30))) or dict()
+              almacen = ['driver-type', 'io.containerd.snapshotter.v1'] in (info.get('DriverStatus') or [])
+              agente = intenta(lambda: orden('snap', 'list', 'amazon-ssm-agent').decode().split('\n')[1].split()[1])
+              agente = casa(VERSION, agente) or intenta(
+                  lambda: re.search(VERSION, orden('amazon-ssm-agent', '-version').decode())[0])
+              print('OK foto ' + modo)
+              emite('versiones', [
+                  ('agente_ssm', agente), ('docker', casa(VERSION, info.get('ServerVersion'))),
+                  ('almacen', ('otro', 'containerd')[almacen] if info else None),
+                  ('compose', casa(VERSION, intenta(lambda: orden('docker', 'compose', 'version', '--short').decode().strip()))),
+                  ('python3', '%d.%d.%d' % sys.version_info[:3]),
+                  ('aws', casa(VERSION, intenta(lambda: orden('aws', '--version').decode().split()[0].partition('/')[2]))),
+                  ('bash', casa(VERSION, bash.partition('(')[0])), ('home_vacio', casa('si|no', home_vacio))])
+              if modo != 'completa':
+                  return 0
+              # Agente (H1.2): la unidad de systemd que contiene este guion, su KillMode y el próximo refresco de snap.
+              unidad = intenta(lambda: re.findall(r'[A-Za-z0-9_.@:-]+\.(?:service|scope)', open('/proc/self/cgroup').read())[-1])
+              refresco = intenta(lambda: re.search(r'^next: (.+)$', orden('snap', 'refresh', '--time').decode(), re.M)[1])
+              emite('agente', [('unidad', casa(r'[A-Za-z0-9_.@:-]{1,100}', unidad)), ('killmode', casa('[a-z-]{1,20}', intenta(
+                  lambda: orden('systemctl', 'show', '-p', 'KillMode', '--value', unidad).decode().strip()))),
+                  ('proximo_refresco', casa(r'[A-Za-z0-9_:,+()/-]{1,60}', refresco and refresco.replace(' ', '_')))])
+              emite('ficheros', [(clave, intenta(lambda r=ruta: hashlib.sha256(open(r, 'rb').read()).hexdigest()))
+                                 for clave, ruta in (('ComposeSha', '/opt/uonify/runtime/compose.yaml'),
+                                                     ('nginx_conf', '/opt/uonify/runtime/nginx.conf'),
+                                                     ('host_env', '/etc/uonify/host.env'))])
+              digests, resto = intenta(lambda: env_resto_sha(open('/etc/uonify/compose.env', 'rb').read())) or (dict(), None)
+              emite('compose_env', [(n, digests.get(n)) for n in ('API_DIGEST', 'CLIPS_DIGEST', 'CONV_DIGEST')]
+                    + [('EnvRestoSha', resto)])
+              contenedores = intenta(lambda: inspecciona('container', 'ps', '-aq', '--no-trunc'))
+              imagenes = intenta(lambda: inspecciona('image', 'image', 'ls', '-q', '--no-trunc'))
+              if contenedores is None or imagenes is None:
+                  emite('contenedores', [('docker_inspect', None)])
+              else:
+                  foto_servicios(contenedores)
+                  foto_imagenes(imagenes, set(c.get('Image') for c in contenedores))
+              foto_base()
+              libre = lambda ruta: str(os.statvfs(ruta).f_bavail * os.statvfs(ruta).f_frsize // 1048576)
+              emite('espacio', [(clave, intenta(lambda r=ruta: libre(r))) for clave, ruta in (
+                  ('raiz_mib', '/'), ('data_mib', '/data'), ('docker_mib', '/var/lib/docker'),
+                  ('containerd_mib', '/var/lib/containerd'))])
+              for item, funcion in (('volumen', foto_volumen), ('certificado', foto_certificado), ('volcado', foto_volcado)):
+                  emite(item, intenta(funcion) or [('dato', None)])
+              return 0
+          def foto_servicios(contenedores):  # imagen pedida, Id, estado, salud, reinicios y StartedAt: los pone Docker
+              etiqueta = lambda c, clave: ((c.get('Config') or dict()).get('Labels') or dict()).get(clave)
+              for servicio in SERVICIOS:
+                  suyos = [c for c in contenedores if etiqueta(c, 'com.docker.compose.project') == 'uonify-dev'
+                           and etiqueta(c, 'com.docker.compose.service') == servicio]
+                  if not suyos:
+                      print(f'OK servicio {servicio} ausente')
+                  for c in suyos:
+                      estado, reinicios = c.get('State') or dict(), c.get('RestartCount')
+                      emite('servicio ' + servicio, [
+                          ('pedida', casa(r'[a-z0-9][a-z0-9._/-]*(?::[A-Za-z0-9._-]{1,128})?(?:@' + DIGEST + ')?',
+                                          (c.get('Config') or dict()).get('Image'))),
+                          ('id', casa(DIGEST, c.get('Image'))), ('estado', casa('[a-z]{1,12}', estado.get('Status'))),
+                          ('salud', casa('[a-z]{1,12}', (estado.get('Health') or dict()).get('Status', 'ninguna'))),
+                          ('reinicios', str(reinicios) if isinstance(reinicios, int) else None),
+                          ('inicio', casa(FECHA + r'(?:\.[0-9]{1,9})?Z', estado.get('StartedAt')))])
+          def foto_imagenes(imagenes, usadas):  # imágenes locales de uonify-dev/* (hasta 20 líneas)
+              propias = sorted(set((re.split('[@:]', r[len(ECR):])[0], str(i.get('Id'))) for i in imagenes
+                                   for r in (i.get('RepoTags') or []) + (i.get('RepoDigests') or []) if str(r).startswith(ECR)))
+              for repo, ident in propias[:20]:
+                  emite('imagen_local', [('repo', casa('api|clips|conv', repo)), ('id', casa(DIGEST, ident)),
+                                         ('en_uso', 'si' if ident in usadas else 'no')])
+              print(f'OK imagenes_locales uonify_dev={len(set(ident for _, ident in propias))}')
+          def foto_base():  # schema_migrations (filas, última y HuellaBase), puerta de gasto y próxima renovación
+              db = intenta(lambda: orden('docker', 'ps', '-q', '--no-trunc', '--filter', 'status=running', '--filter',
+                                         'label=com.docker.compose.project=uonify-dev', '--filter',
+                                         'label=com.docker.compose.service=db').decode().split())
+              if not db or len(db) != 1:
+                  return emite('base', [('db_en_marcha', None)])
+              filas = intenta(lambda: psql(db[0], SQL_MIGRACIONES))
+              if filas is None or (filas and not filas.endswith(b'\n')):
+                  emite('migraciones', [('HuellaBase', None)])
+              else:
+                  lineas = filas.split(b'\n')[:-1]  # la última, por su número y el sha256 de su nombre (F16-SEG-09)
+                  ultima = lineas[-1].partition(b'  ')[2] if lineas else b''
+                  emite('migraciones', [('filas', str(len(lineas))), ('HuellaBase', huella_base(filas)),
+                                        ('ultima', 'ninguna' if not lineas else ultima[:3].decode() if re.fullmatch(
+                                            MIGRACION, ultima) else 'rara'), ('ultima_sha256', hashlib.sha256(ultima).hexdigest())])
+              gasto = re.fullmatch(r'([0-9]+)\|([0-9]+)', intenta(lambda: psql(db[0], SQL_GASTO).decode().strip()) or '')
+              emite('gasto', [('running', gasto and gasto[1]), ('reserved', gasto and gasto[2])])
+              emite('renovacion', [('proxima', casa('ninguna|' + FECHA + 'Z', intenta(
+                  lambda: psql(db[0], SQL_RENOVACION).decode().strip())))])
+          def foto_volumen():  # ID del volumen de /data por su serie NVMe (en Nitro, el ID sin guion; H10.3)
+              dispositivo = os.path.realpath(orden('findmnt', '-n', '-o', 'SOURCE', '/data').decode().strip())
+              series = set(m[1] for m in (re.fullmatch(r'.*_(vol[0-9a-f]+)', e) for e in glob.glob(
+                  '/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_vol*')) if m and os.path.realpath(m[0]) == dispositivo)
+              if not series:
+                  series.add(open(f'/sys/block/{os.path.basename(dispositivo)}/device/serial').read().strip())
+              serie = series.pop() if len(series) == 1 else ''
+              etiqueta_fs = orden('findmnt', '-n', '-o', 'LABEL', '/data').decode().strip()
+              return [('id', casa(r'vol-(?:[0-9a-f]{8}|[0-9a-f]{17})', 'vol-' + serie[3:]) if serie[:3] == 'vol' else None),
+                      ('etiqueta', 'ok' if etiqueta_fs == 'uonify-data' else 'distinta')]
+          def foto_certificado():
+              segundos = int(ssl.cert_time_to_seconds(orden('openssl', 'x509', '-noout', '-enddate', '-in',
+                  '/etc/letsencrypt/live/origin-dev.uonify.com/fullchain.pem').decode().strip().partition('=')[2]))
+              return [('caduca', time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(segundos))),
+                      ('dias', str((segundos - int(time.time())) // 86400))]
+          def foto_volcado():  # el último .manifest del volcado y el último nocturno (02 UTC), por el sello de su nombre (H8.3)
+              claves = orden('aws', 's3api', 'list-objects-v2', '--bucket', 'uonify-dev-backups-277352717693-eu-west-1', '--prefix',
+                             'pg/uonify-dev-', '--expected-bucket-owner', '277352717693', '--query', 'Contents[].Key', '--output',
+                             'text', plazo=120).decode().split()
+              sellos = sorted(m[1] for m in map(re.compile(r'pg/uonify-dev-([0-9]{8}T[0-9]{6}Z)\.manifest').fullmatch, claves) if m)
+              edad = lambda sello: str(int(time.time() - calendar.timegm(time.strptime(sello, '%Y%m%dT%H%M%SZ'))))
+              nocturnos = [sello for sello in sellos if sello[9:11] == '02']
+              return [('ultimo', f'pg/uonify-dev-{sellos[-1]}.manifest'), ('edad_s', edad(sellos[-1])),
+                      ('nocturno_edad_s', edad(nocturnos[-1]) if nocturnos else 'ninguno')]
+
+          # ---- Paso 2: la imagen Repo@Digest, sin arrancarla ----
+          def imagen(digest, ref):  # Id = Digest, RepoDigests y la config del manifiesto linux/arm64 (por ctr)
+              datos = (json.loads(orden('docker', 'image', 'inspect', ref)) or [dict()])[0]
+              if datos.get('Id') != digest:
+                  return parar('ID_DISTINTO', 'id=' + (casa(DIGEST, datos.get('Id')) or 'raro'))
+              repo = ref.partition('@')[0] + '@'
+              repodigests = [r[len(repo):] for r in datos.get('RepoDigests') or [] if casa(re.escape(repo) + DIGEST, r)]
+              try:
+                  manifiesto_digest, manifiesto = digest, json.loads(blob(digest))
+                  if 'manifests' in manifiesto:  # índice OCI o lista de Docker: solo cuenta su manifiesto linux/arm64
+                      arm = [m for m in manifiesto['manifests'] if (m.get('platform') or dict()).get('os') == 'linux'
+                             and (m.get('platform') or dict()).get('architecture') == 'arm64']
+                      if len(arm) != 1:
+                          return parar('INDICE', f'arm64={len(arm)}')
+                      manifiesto_digest = casa(DIGEST, arm[0].get('digest'))
+                      manifiesto = json.loads(blob(manifiesto_digest))
+                  config_digest = casa(DIGEST, (manifiesto.get('config') or dict()).get('digest'))
+                  config = json.loads(blob(config_digest))
+              except Exception:
+                  traceback.print_exc()
+                  return parar('CONFIG')
+              arq = 'arm64' if config.get('architecture') == 'arm64' else 'distinta'
+              so = 'linux' if config.get('os') == 'linux' else 'distinto'
+              print(f'OK imagen id={digest} tipo={"indice" if manifiesto_digest != digest else "manifiesto"} '
+                    f'manifiesto={manifiesto_digest} config={config_digest} arq={arq} so={so} '
+                    f'repodigests={",".join(repodigests) or "ninguno"}')
+              arranque, partes = config.get('config') or dict(), []
+              for campo, dev in ARRANQUE_DEV:  # sha256 de json.dumps(valor, separators=(',', ':')); ausente = null
+                  valor = arranque.get(campo)
+                  igual = not valor if dev is None else valor == dev
+                  huella = hashlib.sha256(json.dumps(valor, separators=(',', ':')).encode('ascii')).hexdigest()
+                  partes.append(f'{campo}=' + ('igual:' if igual else 'distinto:') + huella)
+              print('OK arranque ' + ' '.join(partes))
+              return env(arranque.get('Env'))
+          def env(lista):  # un sha256 por entrada NOMBRE=valor (ordenadas) y el del conjunto (cada una + LF)
+              if not isinstance(lista, list) or not all(isinstance(entrada, str) for entrada in lista):
+                  return parar('ENV')
+              entradas = sorted(lista)
+              nombres = [entrada.partition('=')[0] for entrada in entradas]
+              huella = lambda texto: hashlib.sha256(texto.encode('utf-8', 'surrogatepass')).hexdigest()
+              igual = sum(entrada in ENV_DEV for entrada in entradas)
+              distinta = sum(e not in ENV_DEV and n in NOMBRES_DEV for e, n in zip(entradas, nombres))
+              print(f'OK env total={len(entradas)} lista_igual={igual} lista_distinta={distinta} '
+                    f'lista_ausente={sum(n not in nombres for n in NOMBRES_DEV)} otras={len(entradas) - igual - distinta} '
+                    f'sha256={huella("".join(e + chr(10) for e in entradas))}')
+              if len(entradas) > 16:  # tope de líneas: con la parte de 20.000 la salida no pasa de 24.000
+                  print('FALLO env_por_variable mas_de_16')
+                  return 0
+              for entrada, nombre in zip(entradas, nombres):
+                  texto = entrada if entrada in ENV_DEV else (nombre + '=distinto' if nombre in NOMBRES_DEV else 'otra')
+                  print(f'OK env sha256={huella(entrada)} {texto}')
+              return 0
+          def listado(ruta, parte):  # el listado es texto de la imagen: solo sale dentro del bloque gzip+base64 (opaco)
+              datos, parte = open(ruta, 'rb').read(), int(parte)
+              huella, entradas = huella_imagen(datos), datos.count(b'\n')
+              bloque = base64.b64encode(gzip.compress(datos, compresslevel=9, mtime=0))
+              total = max(1, -(-len(bloque) // TROZO))
+              # Condición de integridad de REA: FsManifiesto, entradas, total_partes y sha256 del bloque entero.
+              print(f'OK listado FsManifiesto={fs_manifiesto(datos)} entradas={entradas} HuellaImagen={huella or "invalida"} '
+                    f'total_partes={total} bloque_sha256={hashlib.sha256(bloque).hexdigest()} bloque_caracteres={len(bloque)}')
+              if total > 10:
+                  return parar('DEMASIADAS_PARTES', f'total_partes={total}')
+              if parte >= total:
+                  return parar('PARTE_INEXISTENTE', f'parte={parte} total_partes={total}')
+              if huella is None:
+                  print('FALLO HuellaImagen app_migrations_no_valida')
+              trozo = bloque[parte * TROZO:(parte + 1) * TROZO].decode('ascii')
+              print(f'PARTE {parte}/{total} caracteres={len(trozo)}')
+              print(trozo)
+              return 0
+          def disco(*rutas):  # GiB libres, por abajo, en el peor de los discos: la misma fórmula que desplegar
+              print(min(os.statvfs(ruta).f_bavail * os.statvfs(ruta).f_frsize for ruta in rutas) // 2 ** 30)
+              return 0
+          def en_uso(digest):
+              print('si' if digest in set(c.get('Image') for c in inspecciona('container', 'ps', '-aq', '--no-trunc')) else 'no')
+              return 0
+
+
+          ORDENES = dict(foto=foto, imagen=imagen, listado=listado, disco=disco, en_uso=en_uso)
+          sys.exit(ORDENES[sys.argv[1]](*sys.argv[2:]))
+          FIN_AYUDANTE
+          [[ $(sha256sum "$TMPD/lector_tar.py" | cut -d' ' -f1) == "$LECTOR_SHA256" ]] || parar LECTOR_ALTERADO
+          sal 'OK lector'
+          timeout 30 "${LIMPIO[@]}" docker info >/dev/null || parar DOCKER
+
+          # Paso 1: foto del host. Con Digest se reduce a la línea de versiones, para que quepa la parte de 20.000.
+          if [[ $DIGEST == ninguno ]]; then
+            ayudante 600 foto completa "$BASH_VERSION" "$HOME_VACIO"
+          else
+            ayudante 120 foto reducida "$BASH_VERSION" "$HOME_VACIO"
+          fi
+
+          # Paso 2: con Digest, la imagen por digest, creada y nunca arrancada; el contenedor se borra siempre (trap).
+          if [[ $DIGEST != ninguno ]]; then
+            REF=$ECR/$REPO@$DIGEST
+            # 4 GiB libres donde caen las imágenes (/var/lib/docker y /var/lib/containerd, disco raíz; H13.2), como desplegar.
+            LIBRE=$(timeout 30 "${LIMPIO[@]}" python3 -I "$TMPD/ayudante.py" disco /var/lib/docker /var/lib/containerd) \
+              || LIBRE=''
+            [[ $LIBRE =~ ^[0-9]+$ ]] && ((LIBRE >= 4)) || parar DISCO_LLENO "libre_gib=${LIBRE:-desconocido}"
+            sal "OK espacio_imagen libre_gib=$LIBRE"
+            PREVIA=no
+            if timeout 30 "${LIMPIO[@]}" docker image inspect "$REF" >/dev/null; then PREVIA=si; fi
+            plazo 400
+            timeout -k 10 "$T" "${LIMPIO[@]}" docker pull --quiet "$REF" || parar PULL "repo=$REPO"
+            if [[ $PREVIA == no ]]; then BAJADA=si; fi
+            sal "OK pull previa=$PREVIA"
+            ayudante 120 imagen "$DIGEST" "$REF"
+            plazo 60
+            CREADO=si
+            timeout "$T" "${LIMPIO[@]}" docker create --name "$NOMBRE" --pull never --network none --log-driver none \
+              --label com.docker.compose.project=ninguno "$REF" >/dev/null || parar CREATE
+            plazo 300
+            timeout -k 10 "$T" "${LIMPIO[@]}" docker export "$NOMBRE" \
+              | timeout -k 10 "$T" "${LIMPIO[@]}" python3 -I "$TMPD/lector_tar.py" app/ >"$TMPD/listado" || parar LECTOR
+            timeout 30 "${LIMPIO[@]}" docker rm -f -v "$NOMBRE" >/dev/null || parar LIMPIEZA contenedor
+            CREADO=no QUEDA=conservada_previa
+            if [[ $BAJADA == si ]] && en_uso; then
+              QUEDA=conservada_en_uso
+            elif [[ $BAJADA == si ]]; then
+              timeout 60 "${LIMPIO[@]}" docker image rm "$REF" >/dev/null || parar LIMPIEZA imagen
+              QUEDA=borrada
+            fi
+            BAJADA=no
+            sal "OK limpieza contenedor=borrado imagen=$QUEDA"
+            ayudante 120 listado "$TMPD/listado" "$PARTE"
+          fi
+
+          sal "OK duracion segundos=$SECONDS"
+          if ((FALLOS > 0)); then parar FOTO_INCOMPLETA "fallos=$FALLOS"; fi
+          sal FOTO_OK
