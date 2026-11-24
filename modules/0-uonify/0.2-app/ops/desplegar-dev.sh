@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Uonify DEV · desplegar la api desde el Mac del dueño, con su usuario IAM (D-DESPLIEGUE-DESDE-MAC-20261124, F1.8).
-# Uso:  bash desplegar-dev.sh sha256:<digest>   el digest que deja la CI del backend en el resumen del run (F1.5b)
+# Uso:  bash desplegar-dev.sh sha256:<digest> [--con-clips]   el digest del resumen del run de la CI (F1.5b);
+#       con --con-clips despliega también el clips-worker (Destino=api-y-clips, F1.9)
 #       bash desplegar-dev.sh --foto            solo la foto del host, sin tocar nada
 # Pasos:
 #   1) pone en SSM los dos documentos de ssm/ si no están o cambiaron en git;
@@ -8,7 +9,8 @@
 #   3) la imagen nueva, bajada y nunca arrancada: FsManifiesto y HuellaImagen;
 #   4) uonify-dev-desplegar-v1 en Modo=ensayo (no toca servicios) y, si da ENSAYO_OK, en Modo=desplegar.
 # desplegar-v1 hace el volcado con la api parada, despliega por digest, comprueba la salud y vuelve atrás solo si
-# algo no arranca; nunca restaura la base. Destino=api (api, materials-worker y billing-worker) hasta F1.9.
+# algo no arranca; nunca restaura la base. Destino=api (api, materials-worker y billing-worker) o, con --con-clips,
+# api-y-clips (además clips-worker, que tiene que estar en marcha y sin clips en curso).
 # Todo queda en ~/uonify-despliegues/<fecha>/ (sin secretos: los documentos nunca los imprimen). Sale con el código
 # de desplegar-v1: 0 bien, 3 paró sin cambios, 4 volvió atrás, 5 vuelta atrás fallida y 6 volvió atrás con la base
 # por delante; 1 si para antes de desplegar. Compatible con el bash 3.2 de macOS.
@@ -25,7 +27,12 @@ para() { di "PARADO: $*"; di "Detalle en $SALIDA"; exit 1; }
 case ${1:-} in
   --foto) DIGEST=ninguno ;;
   sha256:*) DIGEST=$1; [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || para "digest no válido: $DIGEST" ;;
-  *) di "Uso: bash desplegar-dev.sh sha256:<digest>   (o --foto)"; exit 1 ;;
+  *) di "Uso: bash desplegar-dev.sh sha256:<digest> [--con-clips]   (o --foto)"; exit 1 ;;
+esac
+case ${2:-} in
+  '') DESTINO=api QUIENES='la api, materials-worker y billing-worker' ;;
+  --con-clips) DESTINO=api-y-clips QUIENES='la api, materials-worker, billing-worker y clips-worker' ;;
+  *) di "Opción desconocida: $2 (solo --con-clips)"; exit 1 ;;
 esac
 
 cuenta=$(aws sts get-caller-identity --query Account --output text) || para "el CLI de AWS no responde con tu usuario"
@@ -109,7 +116,8 @@ HI=$(valor imagen listado HuellaImagen)
 di "  $(valor imagen listado entradas) ficheros en /app · migraciones de la imagen: huella ${HI:0:12}…"
 
 parametros() {  # MODO (todos los valores ya validados: solo hex y sha256)
-  printf '{"Modo":["%s"],"Destino":["api"],"Digest":["%s"],"FsManifiesto":["%s"],"HuellaImagen":["%s"],' "$1" "$DIGEST" "$FS" "$HI"
+  printf '{"Modo":["%s"],"Destino":["%s"],"Digest":["%s"],"FsManifiesto":["%s"],"HuellaImagen":["%s"],' \
+    "$1" "$DESTINO" "$DIGEST" "$FS" "$HI"
   printf '"ApiDigestActual":["%s"],"ClipsDigestActual":["%s"],"ComposeSha":["%s"],"EnvRestoSha":["%s"],"HuellaBase":["%s"]}' \
     "$API_ACTUAL" "$CLIPS_ACTUAL" "$COMPOSE_SHA" "$ENV_RESTO" "$HUELLA_BASE"
 }
@@ -123,7 +131,7 @@ grep -q '^ENSAYO_OK' "$SALIDA/ensayo.txt" || para "el ensayo no salió bien ($ES
 correr "$DESPLEGAR" "$(parametros desplegar)" despliegue
 sed 's/^/  /' "$SALIDA/despliegue.txt"
 case ${CODIGO:-} in
-  0) di "LISTO: la api, materials-worker y billing-worker corren $DIGEST." ;;
+  0) di "LISTO: $QUIENES corren $DIGEST." ;;
   3) di "PARADO sin cambios: la api sigue con la versión anterior y sana. Avisa al CEO con la línea PARAR de arriba." ;;
   4) di "VUELTA ATRÁS: algo no arrancó y volvió solo a la versión anterior; la base no cambió. Avisa al CEO." ;;
   6) di "VUELTA ATRÁS con la base por delante: no restaures nada; avisa al CEO, que mira huella_base." ;;
