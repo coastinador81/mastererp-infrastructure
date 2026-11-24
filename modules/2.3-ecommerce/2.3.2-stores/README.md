@@ -25,3 +25,8 @@ ruta autenticada `GET /v1/exchange-rates/current` permite que las aplicaciones
 MasterERP consuman la misma lectura sin contactar al proveedor.
 
 Validaciones: estructura local mediante scripts/validate_structure.py. Pendientes: contratos específicos, responsable nominal y pruebas funcionales antes de habilitar esta capacidad.
+# Geocodificación de direcciones
+
+El autocompletado de direcciones usa el Lambda `mastererp-${Environment}-address-geocoder`, fuera de la VPC del backend relacional. El Lambda consulta el Place Index de AWS Location configurado mediante `AddressPlaceIndexArn` (DEV: `us-east-1`) y la ruta protegida `GET /v1/storefront/address-suggestions` apunta a su integración API Gateway. El Lambda principal de E-commerce no realiza llamadas directas a proveedores de geocodificación.
+
+El Place Index es regional y se administra fuera del stack `us-west-1`; el stack solo recibe su ARN como parámetro. No guardar textos de búsqueda; solo persistir la dirección/coordenadas cuando el cliente la seleccione.
