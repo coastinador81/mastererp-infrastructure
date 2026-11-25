@@ -15,6 +15,10 @@ INSTALLATION_PERMISSIONS = {
     'InstallationCreatePermission', 'InstallationGetPermission',
     'InstallationAssessmentCreatePermission', 'AssessmentDecisionPermission',
     'InstallationPlanCreatePermission', 'DeploymentPlanDecisionPermission'}
+INSTALLATION_ROUTE_KEYS = {
+    'POST /v1/installations', 'GET /v1/installations/{id}',
+    'POST /v1/installations/{id}/assessments', 'POST /v1/assessments/{id}/decision',
+    'POST /v1/installations/{id}/plans', 'POST /v1/deployment-plans/{id}/decision'}
 
 
 def review(plan, before, candidate, additions_allowed):
@@ -30,6 +34,29 @@ def review(plan, before, candidate, additions_allowed):
         assert candidate['Resources'][name]['Type']==x['ResourceType']
     assert set(before['Resources'])<=set(candidate['Resources']), 'Removal forbidden'
     return [{k:x.get(k) for k in ('Action','LogicalResourceId','ResourceType','Replacement')} for x in changes]
+
+
+def verify_additive_installation(baseline, current):
+    """Preserve the full prior graph and accept only the reviewed installation routes."""
+    old_route_ids={item['RouteId'] for item in baseline['routes']}
+    old_integration_ids={item['IntegrationId'] for item in baseline['integrations']}
+    prior=dict(current)
+    prior['routes']=[item for item in current['routes'] if item['RouteId'] in old_route_ids]
+    prior['integrations']=[item for item in current['integrations'] if item['IntegrationId'] in old_integration_ids]
+    assert fingerprint(prior)==fingerprint(baseline), 'Existing API graph changed'
+    new_routes=[item for item in current['routes'] if item['RouteId'] not in old_route_ids]
+    new_integrations=[item for item in current['integrations'] if item['IntegrationId'] not in old_integration_ids]
+    assert {item['RouteKey'] for item in new_routes}==INSTALLATION_ROUTE_KEYS
+    assert len(new_integrations)==1
+    integration=new_integrations[0]
+    assert integration['IntegrationType']=='AWS_PROXY' and integration['IntegrationMethod']=='POST'
+    assert integration['PayloadFormatVersion']=='2.0' and integration['TimeoutInMillis']==30000
+    assert integration['IntegrationUri'].endswith(':function:mastererp-dev-onboarding-session-manager/invocations')
+    expected_target='integrations/'+integration['IntegrationId']
+    authorizer=baseline['authorizers'][0]['AuthorizerId']
+    assert all(item['AuthorizationType']=='JWT' and item['AuthorizerId']==authorizer
+               and item['Target']==expected_target for item in new_routes)
+    return {'routes_added':len(new_routes),'integrations_added':len(new_integrations)}
 
 
 def main():
@@ -95,9 +122,11 @@ def main():
         print('UPDATE_COMPLETE; original API identities preserved')
     else:
         baseline=json.loads((out/'baseline.json').read_text())
-        assert fingerprint(live)==fingerprint(baseline)
+        record=json.loads((out/'plan.json').read_text())
+        additions=verify_additive_installation(baseline,live) if record.get('additions_allowed') else None
+        if additions is None:assert fingerprint(live)==fingerprint(baseline)
         print(json.dumps({'status':'passed','routes':len(live['routes']),'integrations':len(live['integrations']),
-                          'identity_fingerprint':fingerprint(live)}))
+                          'additions':additions,'identity_fingerprint':fingerprint(live)}))
 
 
 if __name__=='__main__':main()
