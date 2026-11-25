@@ -39,7 +39,7 @@ py scripts/deploy_admin_api.py --phase execute --output <mismo-plan>
 py scripts/deploy_admin_api.py --phase verify --output <mismo-plan>
 ```
 
-Un despliegue idéntico termina NO_CHANGES; no hay nada que ejecutar. verify es estricto para la prueba sin cambios funcionales. --allow-routing-additions habilita únicamente nuevas rutas/integraciones deliberadas, sin colisiones con claves de otros módulos; no permite crear otro API, borrar recursos o actualizar Lambdas. Una modificación funcional de CORS/autenticación necesita revisar también sus resultados esperados, no interpretar el comparador de la prueba de estabilidad como autorización funcional.
+Un despliegue idéntico termina NO_CHANGES; no hay nada que ejecutar. verify es estricto para la prueba sin cambios funcionales. --allow-routing-additions habilita únicamente nuevas rutas/integraciones deliberadas, sin colisiones con claves de otros módulos. Para `installation-control` admite además, solo como adiciones, los seis permisos Lambda nominalmente autorizados y acotados a sus rutas; no admite modificar esos permisos, crear otro API, borrar recursos ni actualizar Lambdas. Una modificación funcional de CORS/autenticación necesita revisar también sus resultados esperados, no interpretar el comparador de la prueba de estabilidad como autorización funcional.
 
 Código de Onboarding: repair_onboarding.py conserva su interfaz para las dos funciones permitidas, pero consume el mismo ensamblado nativo y verifica la huella completa y paginada. No puede volver a introducir Body. Administración sigue mediante deploy_parties.py prepare-finance/execute-finance; sus fases históricas prepare-api/execute-api quedan retiradas y redirigen a este procedimiento. No actualizar directamente el hijo.
 

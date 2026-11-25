@@ -11,17 +11,23 @@ from stabilize_admin_api import inventory, OWNER, API
 
 ROUTING = {'AWS::ApiGatewayV2::Api','AWS::ApiGatewayV2::Stage','AWS::ApiGatewayV2::Authorizer',
            'AWS::ApiGatewayV2::Route','AWS::ApiGatewayV2::Integration'}
+INSTALLATION_PERMISSIONS = {
+    'InstallationCreatePermission', 'InstallationGetPermission',
+    'InstallationAssessmentCreatePermission', 'AssessmentDecisionPermission',
+    'InstallationPlanCreatePermission', 'DeploymentPlanDecisionPermission'}
 
 
 def review(plan, before, candidate, additions_allowed):
     changes=[x['ResourceChange'] for x in plan.get('Changes',[])]
     for x in changes:
         name=x['LogicalResourceId']
-        assert x['ResourceType'] in ROUTING, 'Unrelated resource update: '+name
+        known_permission=(x['ResourceType']=='AWS::Lambda::Permission' and name in INSTALLATION_PERMISSIONS)
+        assert x['ResourceType'] in ROUTING or known_permission, 'Unrelated resource update: '+name
         assert x['Action'] in ('Add','Modify') and x.get('Replacement','False')=='False', 'Delete/replacement forbidden'
         if x['Action']=='Add':
-            assert additions_allowed and x['ResourceType'] in {'AWS::ApiGatewayV2::Route','AWS::ApiGatewayV2::Integration'}
-        assert candidate['Resources'][name]['Type'] in ROUTING
+            assert additions_allowed and (x['ResourceType'] in {'AWS::ApiGatewayV2::Route','AWS::ApiGatewayV2::Integration'} or known_permission)
+        assert not known_permission or x['Action']=='Add', 'Lambda permission modification forbidden: '+name
+        assert candidate['Resources'][name]['Type']==x['ResourceType']
     assert set(before['Resources'])<=set(candidate['Resources']), 'Removal forbidden'
     return [{k:x.get(k) for k in ('Action','LogicalResourceId','ResourceType','Replacement')} for x in changes]
 

@@ -1,0 +1,160 @@
+{
+  "Description": "Installation control routes assembled into the existing onboarding owner stack",
+  "Metadata": {
+    "MasterERP": {
+      "DeployStandalone": false,
+      "PhysicalOwnerStack": "mastererp-dev-onboarding",
+      "FunctionalOwner": "1.0-platform-base/1.1-tenant-onboarding"
+    }
+  },
+  "Resources": {
+    "InstallationControlIntegration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "ApiId": {"Ref": "AdminHttpApi"},
+        "ConnectionType": "INTERNET",
+        "IntegrationMethod": "POST",
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {
+          "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${OnboardingSessionManagerFunction.Arn}/invocations"
+        },
+        "PayloadFormatVersion": "2.0",
+        "TimeoutInMillis": 30000
+      }
+    },
+    "InstallationCreateRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "ApiId": {"Ref": "AdminHttpApi"},
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "RouteKey": "POST /v1/installations",
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
+      }
+    },
+    "InstallationGetRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "ApiId": {"Ref": "AdminHttpApi"},
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "RouteKey": "GET /v1/installations/{id}",
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
+      }
+    },
+    "InstallationAssessmentCreateRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "ApiId": {"Ref": "AdminHttpApi"},
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "RouteKey": "POST /v1/installations/{id}/assessments",
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
+      }
+    },
+    "AssessmentDecisionRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "ApiId": {"Ref": "AdminHttpApi"},
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "RouteKey": "POST /v1/assessments/{id}/decision",
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
+      }
+    },
+    "InstallationPlanCreateRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "ApiId": {"Ref": "AdminHttpApi"},
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "RouteKey": "POST /v1/installations/{id}/plans",
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
+      }
+    },
+    "DeploymentPlanDecisionRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "ApiId": {"Ref": "AdminHttpApi"},
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "RouteKey": "POST /v1/deployment-plans/{id}/decision",
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
+      }
+    },
+    "InstallationCreatePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {"Ref": "OnboardingSessionManagerFunction"},
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {"Ref": "AWS::AccountId"},
+        "SourceArn": {"Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/*/POST/v1/installations"}
+      }
+    },
+    "InstallationGetPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {"Ref": "OnboardingSessionManagerFunction"},
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {"Ref": "AWS::AccountId"},
+        "SourceArn": {"Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/*/GET/v1/installations/*"}
+      }
+    },
+    "InstallationAssessmentCreatePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {"Ref": "OnboardingSessionManagerFunction"},
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {"Ref": "AWS::AccountId"},
+        "SourceArn": {"Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/*/POST/v1/installations/*/assessments"}
+      }
+    },
+    "AssessmentDecisionPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {"Ref": "OnboardingSessionManagerFunction"},
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {"Ref": "AWS::AccountId"},
+        "SourceArn": {"Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/*/POST/v1/assessments/*/decision"}
+      }
+    },
+    "InstallationPlanCreatePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {"Ref": "OnboardingSessionManagerFunction"},
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {"Ref": "AWS::AccountId"},
+        "SourceArn": {"Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/*/POST/v1/installations/*/plans"}
+      }
+    },
+    "DeploymentPlanDecisionPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {"Ref": "OnboardingSessionManagerFunction"},
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {"Ref": "AWS::AccountId"},
+        "SourceArn": {"Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/*/POST/v1/deployment-plans/*/decision"}
+      }
+    }
+  }
+}

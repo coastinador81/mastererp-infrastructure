@@ -1,7 +1,7 @@
 """Local guards: reject bulk API writers and preserve identity during adoption."""
 import copy
 import unittest
-from admin_api_model import guard, fingerprint, transition
+from admin_api_model import assemble, guard, fingerprint, transition
 
 
 def fixture():
@@ -29,6 +29,25 @@ def fixture():
 
 
 class ModelTests(unittest.TestCase):
+    def test_installation_control_component_is_jwt_only_and_reuses_owner_lambda(self):
+        template=assemble()
+        routes=[resource for resource in template['Resources'].values()
+                if resource['Type']=='AWS::ApiGatewayV2::Route'
+                and resource['Properties']['RouteKey'] in {
+                    'POST /v1/installations',
+                    'GET /v1/installations/{id}',
+                    'POST /v1/installations/{id}/assessments',
+                    'POST /v1/assessments/{id}/decision',
+                    'POST /v1/installations/{id}/plans',
+                    'POST /v1/deployment-plans/{id}/decision'}]
+        self.assertEqual(len(routes),6)
+        for route in routes:
+            self.assertEqual(route['Properties']['AuthorizationType'],'JWT')
+            self.assertEqual(route['Properties']['AuthorizerId'],{'Ref':'AdminCognitoJwtAuthorizer'})
+        integration=template['Resources']['InstallationControlIntegration']
+        self.assertIn('${OnboardingSessionManagerFunction.Arn}',
+                      integration['Properties']['IntegrationUri']['Fn::Sub'])
+
     def test_guard_rejects_each_bulk_or_implicit_writer(self):
         for prop in ('Body','BodyS3Location','Target','RouteKey'):
             with self.subTest(prop=prop),self.assertRaises(AssertionError):

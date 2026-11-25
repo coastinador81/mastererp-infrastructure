@@ -6,6 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SHARED = ('AdminHttpApi', 'AdminHttpApiApiGatewayDefaultStage', 'AdminCognitoJwtAuthorizer')
+OWNER = ROOT / 'modules/1.0-platform-base/1.1-tenant-onboarding'
+OWNER_COMPONENTS = (OWNER / 'components/installation-control.json',)
 
 
 def fingerprint(inventory):
@@ -43,9 +45,16 @@ def guard(template):
 
 
 def assemble():
-    owner = json.loads((ROOT/'modules/1.0-platform-base/1.1-tenant-onboarding/resources.yml').read_text(encoding='utf-8'))
+    owner = json.loads((OWNER/'resources.yml').read_text(encoding='utf-8'))
     shared = json.loads((ROOT/'modules/api-gateways.yml').read_text(encoding='utf-8'))
     result = copy.deepcopy(owner)
+    for path in OWNER_COMPONENTS:
+        component = json.loads(path.read_text(encoding='utf-8'))
+        assert set(component) == {'Description','Metadata','Resources'}, 'Invalid owner component: '+str(path)
+        assert component['Metadata'].get('MasterERP',{}).get('DeployStandalone') is False, 'Standalone component forbidden: '+str(path)
+        overlap = set(result['Resources']) & set(component['Resources'])
+        assert not overlap, 'Duplicate owner declaration: '+','.join(sorted(overlap))
+        result['Resources'].update(copy.deepcopy(component['Resources']))
     assert set(shared['Resources'])==set(SHARED), 'Unselected/legacy shared resources cannot be deployed'
     for name in SHARED:
         assert name not in result['Resources'], 'Duplicate shared declaration: '+name
