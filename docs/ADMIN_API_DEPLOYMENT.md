@@ -45,6 +45,13 @@ Código de Onboarding: repair_onboarding.py conserva su interfaz para las tres f
 
 El procedimiento excepcional de adopción está en stabilize_admin_api.py, con preparación/ejecución separadas; no repetir IMPORT sobre recursos ya adoptados. El despliegue normal no necesita ese script. No se añaden protecciones obligatorias de rama.
 
+El descubrimiento inicial de una instalación de cliente usa
+`scripts/inventory_customer_installation.py`. Consume un `deployment-intent-v1`
+con hash válido y un perfil local que representa temporalmente la conexión NEXUS;
+solo lista recursos MasterERP y genera evidencia sanitizada. No crea change sets
+ni modifica AWS. La conexión productiva deberá resolverse en NEXUS sin exportar
+credenciales al recibo del deployment run.
+
 ## Validación y límites
 
 Comparar IDs y destinos de las 28 rutas, las 20 integraciones, el autorizador, default stage, endpoint, CORS, scopes y atributos relevantes; metadatos de petición, fechas y DeploymentId automático no son identidades de rutas. Probar HTTP, no solo UPDATE_COMPLETE. Las cinco funciones históricamente ausentes y sus rutas obsoletas se conservan como problema previo; no se recrean ni se eliminan en esta transición.
