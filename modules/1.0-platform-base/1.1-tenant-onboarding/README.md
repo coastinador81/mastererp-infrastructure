@@ -35,6 +35,12 @@ Convención vigente: las Lambdas exclusivas de onboarding deberán declararse en
 
 No se declara completada la transición de stacks ni la reparación de las seis rutas hacia funciones retiradas. Las plantillas por Lambda enlazadas arriba siguen siendo históricas, excluidas de este despliegue. Aprovisionamiento interno y alta/configuración/módulos HTTP requieren reparación separada y evidencia funcional; no se recrean funciones.
 
+`deployment-ownership-v1.json` es el mapa versionado inicial entre componentes
+aprobados y stacks propietarios actuales. Se usa únicamente para comparar una
+adopción; no transfiere ownership de CloudFormation. Los stacks atómicos que
+abarcan varios componentes y los resource sets dedicados sin aislamiento
+demostrado bloquean la creación del change set.
+
 ### Excepción controlada de tamaño y composición
 
 Por autorización del Product Owner del 25-11-2026, el `resources.yml` heredado puede superar 500 líneas mientras se conserva como fuente adoptada del stack físico y no se amplía manualmente con capacidades nuevas. Los recursos nuevos de control de instalaciones se mantienen en [components/installation-control.json](components/installation-control.json), un fragmento no desplegable por separado que `admin_api_model.py` incorpora mediante una lista explícita, con rechazo de colisiones. La plantilla ensamblada puede superar el límite porque es un artefacto de composición; cada fuente nueva mantenida a mano debe permanecer por debajo de 500 líneas.

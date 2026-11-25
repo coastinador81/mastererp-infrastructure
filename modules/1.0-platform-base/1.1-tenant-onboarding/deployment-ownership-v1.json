@@ -1,0 +1,41 @@
+{
+  "schema_version": "deployment-ownership-v1",
+  "foundation": {
+    "installation-foundation": {
+      "stack_suffixes": ["identity", "http-apis", "onboarding"],
+      "adoption": "PRESERVE_SHARED"
+    }
+  },
+  "profiles": {
+    "SCALE_RELATIONAL": {
+      "stack_suffixes": ["data", "application-data-access"],
+      "adoption": "VERIFY_ISOLATION"
+    },
+    "STANDARD_SERVERLESS": {
+      "stack_suffixes": [],
+      "adoption": "CREATE_REQUIRED"
+    }
+  },
+  "entitlements": {
+    "digital_sales.ecommerce@1": {
+      "stack_suffixes": ["digital-sales", "ecommerce-frontend", "storefront-frontend"],
+      "adoption": "PRESERVE_EXISTING"
+    },
+    "erp.catalog@1": {
+      "stack_suffixes": ["catalog"],
+      "adoption": "SHARED_ATOMIC_STACK"
+    },
+    "erp.inventory@1": {
+      "stack_suffixes": ["catalog", "operations", "inventory-frontend"],
+      "adoption": "SHARED_ATOMIC_STACK"
+    },
+    "erp.orders@1": {
+      "stack_suffixes": ["operations"],
+      "adoption": "SHARED_ATOMIC_STACK"
+    },
+    "erp.transport@1": {
+      "stack_suffixes": ["transport", "operations", "delivery-methods", "transport-frontend"],
+      "adoption": "SHARED_ATOMIC_STACK"
+    }
+  }
+}
