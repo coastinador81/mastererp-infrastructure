@@ -31,7 +31,7 @@ Convención vigente: las Lambdas exclusivas de onboarding deberán declararse en
 
 ## Reparación selectiva DEV de la base compartida (antecedente)
 
-[resources.yml](resources.yml) es ahora el componente nativo de recursos exclusivos de Onboarding; se combina con el componente compartido de API mediante admin_api_model.py. La reparación de código se limita a sesiones y progreso. Conserva declaraciones históricas de cinco funciones físicamente ausentes para no cambiar otros recursos. NO usar como CREATE ni desplegar sin el guard de [repair_onboarding.py](../../../scripts/repair_onboarding.py). Este script solo permite Modify sin reemplazo de las dos funciones/roles; verifica el grafo completo y paginado del API y no permite volver a introducir SAM/Body.
+[resources.yml](resources.yml) es ahora el componente nativo de recursos exclusivos de Onboarding; se combina con el componente compartido de API mediante admin_api_model.py. La reparación selectiva cubre sesiones, progreso y el provisionador físicamente existente. Conserva declaraciones históricas de cinco funciones físicamente ausentes para no cambiar otros recursos. NO usar como CREATE ni desplegar sin el guard de [repair_onboarding.py](../../../scripts/repair_onboarding.py). Este script solo permite Modify sin reemplazo de esas tres funciones/roles; verifica el grafo completo y paginado del API y no permite volver a introducir SAM/Body.
 
 No se declara completada la transición de stacks ni la reparación de las seis rutas hacia funciones retiradas. Las plantillas por Lambda enlazadas arriba siguen siendo históricas, excluidas de este despliegue. Aprovisionamiento interno y alta/configuración/módulos HTTP requieren reparación separada y evidencia funcional; no se recrean funciones.
 

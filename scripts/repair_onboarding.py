@@ -9,9 +9,11 @@ from stabilize_admin_api import inventory
 ROOT=Path(__file__).resolve().parents[1]
 STACK='mastererp-dev-onboarding'
 ALLOWED={'OnboardingSessionManagerFunction','OnboardingSessionManagerFunctionRole',
-         'OnboardingProgressTrackerFunction','OnboardingProgressTrackerFunctionRole'}
+         'OnboardingProgressTrackerFunction','OnboardingProgressTrackerFunctionRole',
+         'OnboardingProvisionerFunction','OnboardingProvisionerFunctionRole'}
 FUNCTIONS={'OnboardingSessionManagerFunction':'mastererp-dev-onboarding-session-manager',
-           'OnboardingProgressTrackerFunction':'mastererp-dev-onboarding-progress-tracker'}
+           'OnboardingProgressTrackerFunction':'mastererp-dev-onboarding-progress-tracker',
+           'OnboardingProvisionerFunction':'mastererp-dev-onboarding-provisioner'}
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -62,7 +64,8 @@ def main():
     after=c.get_template(StackName=STACK,ChangeSetName=change,TemplateStage='Processed')['TemplateBody']
     before=yaml.safe_load(before) if isinstance(before,str) else before
     after=yaml.safe_load(after) if isinstance(after,str) else after
-    assert before['Resources']['AdminHttpApi']==after['Resources']['AdminHttpApi'],'API definition changed'
+    canonical=lambda value:json.loads(json.dumps(value,sort_keys=True))
+    assert canonical(before['Resources']['AdminHttpApi'])==canonical(after['Resources']['AdminHttpApi']),'API definition changed'
     for item in changes:
         assert item['Action']=='Modify' and item.get('Replacement','False')=='False','Unsafe replacement/add/delete'
         name=item['LogicalResourceId']
