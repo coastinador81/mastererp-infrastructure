@@ -1270,15 +1270,11 @@
             "ENVIRONMENT": {
               "Ref": "Environment"
             },
-            "DATABASE_HOST": {
-              "Ref": "DatabaseHost"
-            },
+            "DATABASE_HOST": "mastererp-dev-data.ctoq2s2gkhm8.us-west-1.rds.amazonaws.com",
             "DATABASE_NAME": {
               "Ref": "DatabaseName"
             },
-            "DATABASE_SECRET_ARN": {
-              "Ref": "DatabaseSecretArn"
-            },
+            "DATABASE_SECRET_ARN": "arn:aws:secretsmanager:us-west-1:277352717693:secret:mastererp/dev/database/application-kXansa",
             "DATABASE_SSLMODE": "require",
             "COGNITO_USER_POOL_ID": "us-west-1_oCn3VipDO",
             "COGNITO_APP_CLIENT_ID": "56psiha6rtmsu8qklace85k8m0",
