@@ -237,6 +237,20 @@ services:
     environment:
       <<: *env-session
       FORWARDED_ALLOW_IPS: *edge_cidr
+      MASTERERP_CONTROL_SOCKET: /run/uonify-control/control.sock
+    volumes:
+      - type: bind
+        source: /run/uonify
+        target: /run/uonify
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /run/uonify-control
+        target: /run/uonify-control
+        read_only: true
+        bind:
+          create_host_path: false
     tmpfs:
       - /tmp:size=256m                  # multipart uploads of up to 20 MiB spill to /tmp
     networks:

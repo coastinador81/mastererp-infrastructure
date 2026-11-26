@@ -68,6 +68,12 @@
     },
     "AdminJwtAudience": {
       "Type": "String"
+    },
+    "ControlPlaneCallerRoleArn": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:role/.+$",
+      "Description": "Exact IAM role allowed to invoke installation-control routes. Empty fails closed."
     }
   },
   "Outputs": {
@@ -316,6 +322,9 @@
             "COGNITO_APP_CLIENT_ID": "56psiha6rtmsu8qklace85k8m0",
             "ALLOW_TENANT_SELF_REGISTRATION": "false",
             "AUTH_MODE": "cognito",
+            "CONTROL_PLANE_CALLER_ROLE_ARN": {
+              "Ref": "ControlPlaneCallerRoleArn"
+            },
             "COGNITO_ISSUER": "https://cognito-idp.us-west-1.amazonaws.com/us-west-1_oCn3VipDO"
           }
         },

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Uonify DEV · genera bootstrap/dist/uonify-dev-host-bundle.sh: UN solo script autoextraíble con
-# secrets/, bootstrap/ y runtime/ (sin pruebas, sin dist/, sin upload_dev_secrets.sh, que es del Mac
+# secrets/, bootstrap/, control/ y runtime/ (sin pruebas, sin dist/, sin upload_dev_secrets.sh, que es del Mac
 # del dueño, y sin runtime/validate-local.sh, que es solo de la estación de trabajo),
 # para entregarlo al host por SSM (AWS-RunRemoteScript desde S3, o Session Manager).
 # Se ejecuta en el Mac (bash 3.2 + python3). No toca AWS. El tar es reproducible: mismo contenido,
@@ -22,7 +22,7 @@ root, out = sys.argv[1], sys.argv[2]
 skip_dirs = {'secrets/tests', 'bootstrap/tests', 'bootstrap/dist'}
 skip_files = {'secrets/upload_dev_secrets.sh', 'bootstrap/make_host_bundle.sh', 'runtime/validate-local.sh'}
 members = []
-for top in ('secrets', 'bootstrap', 'runtime'):
+for top in ('secrets', 'bootstrap', 'control', 'runtime'):
     for dirpath, dirnames, filenames in os.walk(os.path.join(root, top)):
         rel_dir = os.path.relpath(dirpath, root)
         dirnames[:] = sorted(d for d in dirnames if os.path.join(rel_dir, d) not in skip_dirs and not d.startswith('.'))

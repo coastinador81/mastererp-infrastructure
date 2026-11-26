@@ -29,7 +29,7 @@ def fixture():
 
 
 class ModelTests(unittest.TestCase):
-    def test_installation_control_component_is_jwt_only_and_reuses_owner_lambda(self):
+    def test_installation_control_component_is_iam_only_and_reuses_owner_lambda(self):
         template=assemble()
         routes=[resource for resource in template['Resources'].values()
                 if resource['Type']=='AWS::ApiGatewayV2::Route'
@@ -42,8 +42,8 @@ class ModelTests(unittest.TestCase):
                     'POST /v1/deployment-plans/{id}/decision'}]
         self.assertEqual(len(routes),6)
         for route in routes:
-            self.assertEqual(route['Properties']['AuthorizationType'],'JWT')
-            self.assertEqual(route['Properties']['AuthorizerId'],{'Ref':'AdminCognitoJwtAuthorizer'})
+            self.assertEqual(route['Properties']['AuthorizationType'],'AWS_IAM')
+            self.assertNotIn('AuthorizerId',route['Properties'])
         integration=template['Resources']['InstallationControlIntegration']
         self.assertIn('${OnboardingSessionManagerFunction.Arn}',
                       integration['Properties']['IntegrationUri']['Fn::Sub'])

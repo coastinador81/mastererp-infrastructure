@@ -1,0 +1,26 @@
+[Unit]
+Description=Uonify narrow MasterERP control-plane signer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+RuntimeDirectory=uonify-control
+RuntimeDirectoryMode=0755
+ExecStart=/usr/local/libexec/uonify-control-signer.py
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

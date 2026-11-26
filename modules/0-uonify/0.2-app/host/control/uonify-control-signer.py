@@ -1,0 +1,121 @@
+#!/usr/bin/python3
+"""Narrow host signer: fixed API, fixed routes, IMDSv2 credentials, Unix socket only."""
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import re
+import socketserver
+import urllib.error
+import urllib.request
+from urllib.parse import urlsplit
+
+SOCKET = '/run/uonify-control/control.sock'
+ENDPOINT = 'https://qx8nmypdhi.execute-api.us-west-1.amazonaws.com'
+REGION = 'us-west-1'
+SERVICE = 'execute-api'
+UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
+ROUTES = tuple(re.compile(value) for value in (
+    r'POST /v1/installations', rf'GET /v1/installations/{UUID}',
+    rf'POST /v1/installations/{UUID}/assessments', rf'POST /v1/assessments/{UUID}/decision',
+    rf'POST /v1/installations/{UUID}/plans', rf'POST /v1/deployment-plans/{UUID}/decision',
+))
+
+
+def _fetch(url, *, method='GET', headers=None, data=None, timeout=3):
+    request = urllib.request.Request(url, method=method, headers=headers or {}, data=data)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def credentials():
+    token = _fetch('http://169.254.169.254/latest/api/token', method='PUT',
+                   headers={'X-aws-ec2-metadata-token-ttl-seconds': '300'}).decode()
+    headers = {'X-aws-ec2-metadata-token': token}
+    role = _fetch('http://169.254.169.254/latest/meta-data/iam/security-credentials/', headers=headers).decode().strip()
+    if not re.fullmatch(r'[A-Za-z0-9+=,.@_-]{1,128}', role):
+        raise RuntimeError('invalid_role')
+    value = json.loads(_fetch('http://169.254.169.254/latest/meta-data/iam/security-credentials/' + role,
+                              headers=headers))
+    if value.get('Code') != 'Success':
+        raise RuntimeError('credentials_unavailable')
+    return value['AccessKeyId'], value['SecretAccessKey'], value['Token']
+
+
+def _key(secret, date):
+    date_key = hmac.new(('AWS4' + secret).encode(), date.encode(), hashlib.sha256).digest()
+    region_key = hmac.new(date_key, REGION.encode(), hashlib.sha256).digest()
+    service_key = hmac.new(region_key, SERVICE.encode(), hashlib.sha256).digest()
+    return hmac.new(service_key, b'aws4_request', hashlib.sha256).digest()
+
+
+def signed_request(message):
+    method, path = message.get('method'), message.get('path')
+    if not isinstance(method, str) or not isinstance(path, str) or not any(
+            pattern.fullmatch(method + ' ' + path) for pattern in ROUTES):
+        return 403, {'code': 'route_denied', 'error': 'Control route denied'}
+    tenant, admin = str(message.get('tenant_id', '')), str(message.get('admin_id', ''))
+    if not re.fullmatch(UUID, tenant) or not re.fullmatch(UUID, admin):
+        return 400, {'code': 'invalid_context', 'error': 'Invalid control context'}
+    body_value = message.get('body')
+    body = b'' if body_value is None else json.dumps(body_value, separators=(',', ':'), sort_keys=True).encode()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    amz_date, short_date = now.strftime('%Y%m%dT%H%M%SZ'), now.strftime('%Y%m%d')
+    access, secret, token = credentials()
+    host = urlsplit(ENDPOINT).netloc
+    headers = {'content-type': 'application/json', 'host': host, 'x-amz-date': amz_date,
+               'x-amz-security-token': token, 'x-mastererp-tenant-id': tenant,
+               'x-uonify-admin-id': admin}
+    signed = ';'.join(sorted(headers))
+    canonical_headers = ''.join(key + ':' + headers[key].strip() + '\n' for key in sorted(headers))
+    canonical = '\n'.join((method, path, '', canonical_headers, signed, hashlib.sha256(body).hexdigest()))
+    scope = f'{short_date}/{REGION}/{SERVICE}/aws4_request'
+    to_sign = '\n'.join(('AWS4-HMAC-SHA256', amz_date, scope, hashlib.sha256(canonical.encode()).hexdigest()))
+    signature = hmac.new(_key(secret, short_date), to_sign.encode(), hashlib.sha256).hexdigest()
+    headers['authorization'] = (f'AWS4-HMAC-SHA256 Credential={access}/{scope}, '
+                                f'SignedHeaders={signed}, Signature={signature}')
+    request = urllib.request.Request(ENDPOINT + path, method=method, headers=headers,
+                                     data=body if method != 'GET' else None)
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            raw, status = response.read(2_000_001), response.status
+    except urllib.error.HTTPError as error:
+        raw, status = error.read(2_000_001), error.code
+    if len(raw) > 2_000_000:
+        return 503, {'code': 'response_too_large', 'error': 'Control response too large'}
+    try:
+        return status, json.loads(raw)
+    except json.JSONDecodeError:
+        return 503, {'code': 'invalid_upstream_response', 'error': 'Invalid control response'}
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        try:
+            raw = self.rfile.readline(512_001)
+            if not raw.endswith(b'\n') or len(raw) > 512_000:
+                raise ValueError('invalid_size')
+            value = json.loads(raw)
+            if not isinstance(value, dict):
+                raise ValueError('invalid_request')
+            status, body = signed_request(value)
+        except (ValueError, TypeError, KeyError, urllib.error.URLError, OSError, RuntimeError):
+            status, body = 503, {'code': 'signer_unavailable', 'error': 'Control signer unavailable'}
+        self.wfile.write(json.dumps({'status': status, 'body': body}, separators=(',', ':')).encode() + b'\n')
+
+
+class Server(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+if __name__ == '__main__':
+    os.makedirs(os.path.dirname(SOCKET), mode=0o750, exist_ok=True)
+    try:
+        os.unlink(SOCKET)
+    except FileNotFoundError:
+        pass
+    with Server(SOCKET, Handler) as server:
+        os.chown(SOCKET, 1000, 1000); os.chmod(SOCKET, 0o600)
+        server.serve_forever()

@@ -30,8 +30,7 @@
       "UpdateReplacePolicy": "Retain",
       "Properties": {
         "ApiId": {"Ref": "AdminHttpApi"},
-        "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "AuthorizationType": "AWS_IAM",
         "RouteKey": "POST /v1/installations",
         "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
       }
@@ -42,8 +41,7 @@
       "UpdateReplacePolicy": "Retain",
       "Properties": {
         "ApiId": {"Ref": "AdminHttpApi"},
-        "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "AuthorizationType": "AWS_IAM",
         "RouteKey": "GET /v1/installations/{id}",
         "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
       }
@@ -54,8 +52,7 @@
       "UpdateReplacePolicy": "Retain",
       "Properties": {
         "ApiId": {"Ref": "AdminHttpApi"},
-        "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "AuthorizationType": "AWS_IAM",
         "RouteKey": "POST /v1/installations/{id}/assessments",
         "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
       }
@@ -66,8 +63,7 @@
       "UpdateReplacePolicy": "Retain",
       "Properties": {
         "ApiId": {"Ref": "AdminHttpApi"},
-        "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "AuthorizationType": "AWS_IAM",
         "RouteKey": "POST /v1/assessments/{id}/decision",
         "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
       }
@@ -78,8 +74,7 @@
       "UpdateReplacePolicy": "Retain",
       "Properties": {
         "ApiId": {"Ref": "AdminHttpApi"},
-        "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "AuthorizationType": "AWS_IAM",
         "RouteKey": "POST /v1/installations/{id}/plans",
         "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
       }
@@ -90,8 +85,7 @@
       "UpdateReplacePolicy": "Retain",
       "Properties": {
         "ApiId": {"Ref": "AdminHttpApi"},
-        "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminCognitoJwtAuthorizer"},
+        "AuthorizationType": "AWS_IAM",
         "RouteKey": "POST /v1/deployment-plans/{id}/decision",
         "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "InstallationControlIntegration"}]]}
       }

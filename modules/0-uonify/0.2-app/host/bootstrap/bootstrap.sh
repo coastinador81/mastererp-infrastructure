@@ -60,7 +60,7 @@ readonly BASE_PACKAGES=(ca-certificates curl gnupg unzip openssl python3 chrony 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 BUNDLE_DIR=$(cd -- "$SCRIPT_DIR/.." && pwd -P)
 readonly SCRIPT_DIR BUNDLE_DIR
-readonly FILES=$SCRIPT_DIR/files SECRETS=$BUNDLE_DIR/secrets RUNTIME=$BUNDLE_DIR/runtime
+readonly FILES=$SCRIPT_DIR/files SECRETS=$BUNDLE_DIR/secrets RUNTIME=$BUNDLE_DIR/runtime CONTROL=$BUNDLE_DIR/control
 readonly RUNTIME_DIR=/opt/uonify/runtime COMPOSE_ENV_FILE=/etc/uonify/compose.env
 
 BY_ID_DIR=/dev/disk/by-id
@@ -444,6 +444,8 @@ step_host_files() {
   install_file "$SECRETS/uonify-secrets-sync.sh" /usr/local/sbin/uonify-secrets-sync 0750
   install_file "$SECRETS/uonify_secrets_render.py" /usr/local/lib/uonify/uonify_secrets_render.py 0644
   install_file "$SECRETS/uonify-secrets.service" /etc/systemd/system/uonify-secrets.service 0644
+  install_file "$CONTROL/uonify-control-signer.py" /usr/local/libexec/uonify-control-signer.py 0750
+  install_file "$CONTROL/uonify-control-signer.service" /etc/systemd/system/uonify-control-signer.service 0644
   install_file "$FILES/docker-10-uonify.conf" /etc/systemd/system/docker.service.d/10-uonify.conf 0644
   install_file "$FILES/uonify-acme-route53.sh" /usr/local/lib/uonify/certbot/uonify-acme-route53 0750
   install_file "$FILES/uonify-cert-deploy.sh" /usr/local/lib/uonify/certbot/uonify-cert-deploy 0750
@@ -544,6 +546,7 @@ step_services() {
   step servicios "secretos en tmpfs y arranque de Docker"
   systemctl daemon-reload
   if systemd-analyze verify /etc/systemd/system/uonify-secrets.service \
+      /etc/systemd/system/uonify-control-signer.service \
       /etc/systemd/system/uonify-pg-backup.service /etc/systemd/system/uonify-pg-backup.timer \
       docker.service >"$TMP_ROOT/verify.txt" 2>&1; then
     log "systemd-analyze verify: sin errores (uonify-secrets, uonify-pg-backup, docker + drop-in)"
@@ -552,6 +555,7 @@ step_services() {
     sed 's/^/    /' "$TMP_ROOT/verify.txt" >&2
   fi
   systemctl enable uonify-secrets.service >/dev/null 2>&1
+  systemctl enable --now uonify-control-signer.service >/dev/null 2>&1
   systemctl enable containerd.service docker.service docker.socket >/dev/null 2>&1
   systemctl enable --now uonify-pg-backup.timer >/dev/null 2>&1
   if systemctl is-active --quiet uonify-secrets.service; then
