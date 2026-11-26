@@ -169,12 +169,34 @@
           "PartyClientId": {
             "Ref": "PartyClientId"
           },
-          "DatabaseHost":{"Ref":"PartyDatabaseHost"},
-          "DatabaseSecretArn":{"Ref":"PartyDatabaseSecretArn"},
-          "PrivateSubnetIds":{"Fn::Join":[",",{"Ref":"PartySubnetIds"}]},
-          "SecurityGroupIds":{"Fn::Join":[",",{"Ref":"PartySecurityGroupIds"}]},
-          "CognitoIssuer":{"Ref":"PartyCognitoIssuer"},
-          "CognitoClientId":{"Ref":"PartyClientId"},
+          "DatabaseHost": {
+            "Ref": "PartyDatabaseHost"
+          },
+          "DatabaseSecretArn": {
+            "Ref": "PartyDatabaseSecretArn"
+          },
+          "PrivateSubnetIds": {
+            "Fn::Join": [
+              ",",
+              {
+                "Ref": "PartySubnetIds"
+              }
+            ]
+          },
+          "SecurityGroupIds": {
+            "Fn::Join": [
+              ",",
+              {
+                "Ref": "PartySecurityGroupIds"
+              }
+            ]
+          },
+          "CognitoIssuer": {
+            "Ref": "PartyCognitoIssuer"
+          },
+          "CognitoClientId": {
+            "Ref": "PartyClientId"
+          },
           "AdminJwtAuthorizerId": {
             "Ref": "AdminJwtAuthorizerId"
           }
@@ -415,6 +437,40 @@
                 "PATCH",
                 "POST",
                 "DELETE"
+              ],
+              "CachedMethods": [
+                "GET",
+                "HEAD"
+              ],
+              "CachePolicyId": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+              "OriginRequestPolicyId": "b689b0a8-53d0-40ab-baf2-68738e2966ac",
+              "Compress": true
+            },
+            {
+              "PathPattern": "/v1/catalog/suppliers*",
+              "TargetOriginId": "ExistingAdminApi",
+              "ViewerProtocolPolicy": "https-only",
+              "AllowedMethods": [
+                "GET",
+                "HEAD",
+                "OPTIONS"
+              ],
+              "CachedMethods": [
+                "GET",
+                "HEAD"
+              ],
+              "CachePolicyId": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+              "OriginRequestPolicyId": "b689b0a8-53d0-40ab-baf2-68738e2966ac",
+              "Compress": true
+            },
+            {
+              "PathPattern": "/v1/products*",
+              "TargetOriginId": "ExistingAdminApi",
+              "ViewerProtocolPolicy": "https-only",
+              "AllowedMethods": [
+                "GET",
+                "HEAD",
+                "OPTIONS"
               ],
               "CachedMethods": [
                 "GET",
