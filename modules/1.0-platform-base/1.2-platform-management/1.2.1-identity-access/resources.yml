@@ -93,8 +93,8 @@ Resources:
       AllowedOAuthFlowsUserPoolClient: true
       AllowedOAuthFlows: [code]
       AllowedOAuthScopes: [openid, email, !Sub 'mastererp-${Environment}/uonify.connections.status', !Sub 'mastererp-${Environment}/identity.spaces.read']
-      CallbackURLs: [!Ref CallbackUrl, 'https://dev.uonify.com/api/auth/mastererp/callback', 'https://finanzas-dev.uonify.com/auth/callback', 'https://ecom-dev.uonify.com/auth/callback', 'https://transporte-dev.uonify.com/auth/callback', 'https://inventario-dev.uonify.com/', 'http://127.0.0.1:5182/', 'http://127.0.0.1:5180/auth/callback', 'http://127.0.0.1:5181/auth/callback', 'http://127.0.0.1:5182/auth/callback']
-      LogoutURLs: [!Ref LogoutUrl, 'https://finanzas-dev.uonify.com/', 'https://ecom-dev.uonify.com/', 'https://transporte-dev.uonify.com/', 'https://inventario-dev.uonify.com/', 'http://127.0.0.1:5182/', 'http://127.0.0.1:5180/', 'http://127.0.0.1:5181/', 'http://127.0.0.1:5182/']
+      CallbackURLs: [!Ref CallbackUrl, 'https://dev.uonify.com/api/auth/mastererp/callback', 'https://finanzas-dev.uonify.com/auth/callback', 'https://ecom-dev.uonify.com/auth/callback', 'https://transporte-dev.uonify.com/auth/callback', 'https://nexus-dev.uonify.com/auth/callback', 'https://inventario-dev.uonify.com/', 'http://127.0.0.1:5182/', 'http://127.0.0.1:5180/auth/callback', 'http://127.0.0.1:5181/auth/callback', 'http://127.0.0.1:5182/auth/callback', 'http://127.0.0.1:5183/auth/callback']
+      LogoutURLs: [!Ref LogoutUrl, 'https://finanzas-dev.uonify.com/', 'https://ecom-dev.uonify.com/', 'https://transporte-dev.uonify.com/', 'https://nexus-dev.uonify.com/', 'https://inventario-dev.uonify.com/', 'http://127.0.0.1:5182/', 'http://127.0.0.1:5180/', 'http://127.0.0.1:5181/', 'http://127.0.0.1:5182/', 'http://127.0.0.1:5183/']
       AccessTokenValidity: 15
       IdTokenValidity: 15
       RefreshTokenValidity: 1

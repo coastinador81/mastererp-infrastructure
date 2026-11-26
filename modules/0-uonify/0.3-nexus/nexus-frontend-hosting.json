@@ -1,6 +1,6 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "MasterERP Nexus compatibility entry: CloudFront redirect to the canonical Uonify space",
+  "Description": "MasterERP Nexus independent DEV frontend hosting",
   "Parameters": {
     "Environment": {
       "Type": "String",
@@ -19,12 +19,8 @@
       "Type": "String",
       "Description": "ACM certificate ARN in us-east-1 (DNS validated for FrontendDomainName)"
     },
-    "CanonicalNexusUrl": {
-      "Type": "String",
-      "Default": "https://dev.uonify.com/espacio/nexus",
-      "AllowedPattern": "^https://[A-Za-z0-9.-]+/.*$",
-      "Description": "Canonical Uonify space. Tokens and query parameters are intentionally not forwarded."
-    }
+    "IdentityApiId": { "Type": "String", "Default": "ebn01q74hh" },
+    "OperationsApiId": { "Type": "String", "Default": "qx8nmypdhi" }
   },
   "Resources": {
     "NexusFrontendBucket": {
@@ -62,20 +58,6 @@
         }
       }
     },
-    "NexusCanonicalRedirect": {
-      "Type": "AWS::CloudFront::Function",
-      "Properties": {
-        "AutoPublish": true,
-        "Name": { "Fn::Sub": "mastererp-${Environment}-nexus-canonical-redirect" },
-        "FunctionConfig": {
-          "Comment": "Redirect the historical Nexus hostname to its canonical Uonify space",
-          "Runtime": "cloudfront-js-2.0"
-        },
-        "FunctionCode": {
-          "Fn::Sub": "function handler(event) { return { statusCode: 308, statusDescription: 'Permanent Redirect', headers: { location: { value: '${CanonicalNexusUrl}' }, 'cache-control': { value: 'public, max-age=300' }, 'referrer-policy': { value: 'no-referrer' } } }; }"
-        }
-      }
-    },
     "NexusFrontendDistribution": {
       "Type": "AWS::CloudFront::Distribution",
       "Properties": {
@@ -98,6 +80,16 @@
               "DomainName": { "Fn::GetAtt": ["NexusFrontendBucket", "RegionalDomainName"] },
               "OriginAccessControlId": { "Ref": "NexusFrontendOAC" },
               "S3OriginConfig": { "OriginAccessIdentity": "" }
+            },
+            {
+              "Id": "IdentityApi",
+              "DomainName": { "Fn::Sub": "${IdentityApiId}.execute-api.${AWS::Region}.amazonaws.com" },
+              "CustomOriginConfig": { "HTTPSPort": 443, "OriginProtocolPolicy": "https-only", "OriginSSLProtocols": ["TLSv1.2"] }
+            },
+            {
+              "Id": "OperationsApi",
+              "DomainName": { "Fn::Sub": "${OperationsApiId}.execute-api.${AWS::Region}.amazonaws.com" },
+              "CustomOriginConfig": { "HTTPSPort": 443, "OriginProtocolPolicy": "https-only", "OriginSSLProtocols": ["TLSv1.2"] }
             }
           ],
           "DefaultCacheBehavior": {
@@ -106,19 +98,30 @@
             "AllowedMethods": ["GET", "HEAD"],
             "CachedMethods": ["GET", "HEAD"],
             "Compress": true,
-            "CachePolicyId": "658327ea-f89d-4fab-a63d-7e88639e58f6",
-            "FunctionAssociations": [
-              {
-                "EventType": "viewer-request",
-                "FunctionARN": { "Fn::GetAtt": ["NexusCanonicalRedirect", "FunctionARN"] }
-              }
-            ]
+            "CachePolicyId": "658327ea-f89d-4fab-a63d-7e88639e58f6"
           },
+          "CacheBehaviors": [
+            {
+              "PathPattern": "/v1/uonify/*", "TargetOriginId": "IdentityApi", "ViewerProtocolPolicy": "https-only",
+              "AllowedMethods": ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "POST", "DELETE"], "CachedMethods": ["GET", "HEAD"], "Compress": true,
+              "CachePolicyId": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad", "OriginRequestPolicyId": "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+            },
+            {
+              "PathPattern": "/v1/companies/*", "TargetOriginId": "OperationsApi", "ViewerProtocolPolicy": "https-only",
+              "AllowedMethods": ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "POST", "DELETE"], "CachedMethods": ["GET", "HEAD"], "Compress": true,
+              "CachePolicyId": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad", "OriginRequestPolicyId": "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+            }
+          ],
           "ViewerCertificate": {
             "AcmCertificateArn": { "Ref": "FrontendCertificateArn" },
             "SslSupportMethod": "sni-only",
             "MinimumProtocolVersion": "TLSv1.2_2021"
-          }
+          },
+          "CustomErrorResponses": [
+            { "ErrorCode": 403, "ErrorCachingMinTTL": 0 }, { "ErrorCode": 404, "ErrorCachingMinTTL": 0 },
+            { "ErrorCode": 500, "ErrorCachingMinTTL": 0 }, { "ErrorCode": 502, "ErrorCachingMinTTL": 0 },
+            { "ErrorCode": 503, "ErrorCachingMinTTL": 0 }, { "ErrorCode": 504, "ErrorCachingMinTTL": 0 }
+          ]
         }
       }
     },
@@ -245,7 +248,6 @@
     "FrontendDistributionId": { "Value": { "Ref": "NexusFrontendDistribution" } },
     "FrontendDistributionDomain": { "Value": { "Fn::GetAtt": ["NexusFrontendDistribution", "DomainName"] } },
     "FrontendPublisherRoleArn": { "Value": { "Fn::GetAtt": ["NexusFrontendPublisherRole", "Arn"] } },
-    "FrontendUrl": { "Value": { "Fn::Sub": "https://${FrontendDomainName}" } },
-    "CanonicalNexusUrl": { "Value": { "Ref": "CanonicalNexusUrl" } }
+    "FrontendUrl": { "Value": { "Fn::Sub": "https://${FrontendDomainName}" } }
   }
 }

@@ -1,8 +1,8 @@
 # Nexus (0.3)
 
-Entrada de compatibilidad DEV para `nexus-dev.uonify.com`. CloudFront redirige a la única interfaz canónica: `https://dev.uonify.com/espacio/nexus`.
+Hosting independiente DEV para `nexus-dev.uonify.com`, siguiendo el patrón de E-commerce y Transporte. El código editable pertenece a Platform `frontend/modules/0-uonify/0.3-nexus`.
 
-El stack conserva temporalmente S3, OAC y el rol publicador para evitar eliminaciones destructivas en este corte. Ninguno participa en la respuesta al usuario después de asociar la función de redirección. Su retiro requiere un change set separado.
+CloudFront sirve el build privado en S3 y enruta `/v1/uonify/*` a Identity API y `/v1/companies/*` a Operations API. Cognito conserva autenticación y cada API vuelve a validar tenant, empresa, módulo y permisos.
 
 ## Stacks
 
@@ -15,6 +15,6 @@ Scripts: `scripts/deploy_nexus_frontend.py`, `scripts/verify_nexus_frontend.py`.
 
 ## Publicación
 
-El workflow histórico en **Platform** no publica la interfaz canónica. NEXUS sale con el build de Uonify; el subdominio histórico solo redirige y no reenvía rutas, query strings ni tokens.
+El workflow `publish-nexus-uonify.yml` de **Platform** compila y publica exclusivamente el artefacto de `0.3-nexus`. La vista `/espacio/nexus` puede importar componentes y contratos de ese propietario sin mantener otro catálogo.
 
 Ver `HOSTING.md` para detalle operativo.

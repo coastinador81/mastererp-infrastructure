@@ -89,7 +89,7 @@ def main():
 
         def _change_ok(c: dict) -> bool:
             if c["Action"] == "Remove":
-                return False
+                return c.get("LogicalResourceId") == "NexusCanonicalRedirect"
             if c.get("Replacement", "False") == "False":
                 return True
             return args.phase == "certificate" and c.get("ResourceType") == "AWS::CertificateManager::Certificate"

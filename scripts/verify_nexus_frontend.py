@@ -1,4 +1,4 @@
-"""Read-only verification of the historical Nexus entry and canonical redirect."""
+"""Read-only verification of the independent Nexus DEV frontend."""
 import argparse
 import json
 import socket
@@ -10,7 +10,6 @@ from pathlib import Path
 import boto3
 
 DOMAIN = "nexus-dev.uonify.com"
-CANONICAL_URL = "https://dev.uonify.com/espacio/nexus"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -40,34 +39,11 @@ def main():
     with socket.create_connection((DOMAIN, 443), timeout=20) as tcp:
         with ssl.create_default_context().wrap_socket(tcp, server_hostname=DOMAIN) as tls:
             report["tls"] = {"version": tls.version(), "subjectAltName": tls.getpeercert()["subjectAltName"]}
-    try:
-        urllib.request.build_opener(NoRedirect()).open("https://" + DOMAIN + "/", timeout=30)
-        raise AssertionError("Historical HTTPS entry did not redirect")
-    except urllib.error.HTTPError as error:
-        assert error.code == 308 and error.headers["Location"] == CANONICAL_URL
-        assert error.headers["Referrer-Policy"] == "no-referrer"
-        report["canonical_redirect"] = {
-            "status": error.code,
-            "location": error.headers["Location"],
-        }
-    navigation = urllib.request.Request(
-        CANONICAL_URL,
-        headers={
-            "Accept": "text/html",
-            "Sec-Fetch-Dest": "document",
-            "Sec-Fetch-Mode": "navigate",
-            "Sec-Fetch-Site": "none",
-            "Sec-Fetch-User": "?1",
-        },
-    )
-    try:
-        with urllib.request.urlopen(navigation, timeout=30) as response:
-            assert response.status == 200
-            report["canonical_gate"] = response.status
-    except urllib.error.HTTPError as error:
-        assert error.code == 401
-        assert error.headers["WWW-Authenticate"].startswith('Basic realm="Uonify DEV"')
-        report["canonical_gate"] = error.code
+    for path in ("/", "/auth/callback"):
+        with urllib.request.urlopen("https://" + DOMAIN + path, timeout=30) as response:
+            body = response.read().decode("utf-8")
+            assert response.status == 200 and '<div id="root"></div>' in body and "dev.uonify.com/espacio/nexus" not in body
+            report["frontend" + path.replace("/", "_")] = response.status
     try:
         urllib.request.build_opener(NoRedirect()).open("http://" + DOMAIN + "/", timeout=30)
         raise AssertionError("HTTP did not redirect")
@@ -89,10 +65,12 @@ def main():
     assert dist["DistributionConfig"]["Aliases"]["Items"] == [DOMAIN]
     config = dist["DistributionConfig"]
     assert config["DefaultCacheBehavior"]["ViewerProtocolPolicy"] == "redirect-to-https"
-    associations = config["DefaultCacheBehavior"]["FunctionAssociations"]["Items"]
-    assert len(associations) == 1 and associations[0]["EventType"] == "viewer-request"
-    origin = config["Origins"]["Items"][0]
-    assert origin["DomainName"] == bucket + ".s3.us-west-1.amazonaws.com"
+    assert config["DefaultCacheBehavior"].get("FunctionAssociations", {}).get("Quantity", 0) == 0
+    origins = {item["Id"]: item for item in config["Origins"]["Items"]}
+    assert origins["NexusS3"]["DomainName"] == bucket + ".s3.us-west-1.amazonaws.com"
+    behaviors = {item["PathPattern"]: item["TargetOriginId"] for item in config["CacheBehaviors"]["Items"]}
+    assert behaviors["/v1/uonify/*"] == "IdentityApi"
+    assert behaviors["/v1/companies/*"] == "OperationsApi"
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))

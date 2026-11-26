@@ -23,8 +23,8 @@ def main():
         before=decode(c.get_template(StackName=stack,TemplateStage='Original')['TemplateBody']);source_candidate=decode((ROOT/source).read_text(encoding='utf-8'))
         assert before['Resources'].keys()<=source_candidate['Resources'].keys() and 'Transform' not in source_candidate
         candidate=copy.deepcopy(before) if a.domain=='identity' else source_candidate
-        callbacks=('https://dev.uonify.com/api/auth/mastererp/callback','https://finanzas-dev.uonify.com/auth/callback','https://ecom-dev.uonify.com/auth/callback','https://transporte-dev.uonify.com/auth/callback','https://inventario-dev.uonify.com/','http://127.0.0.1:5182/','http://127.0.0.1:5180/auth/callback','http://127.0.0.1:5181/auth/callback','http://127.0.0.1:5182/auth/callback')
-        logouts=('https://finanzas-dev.uonify.com/','https://ecom-dev.uonify.com/','https://transporte-dev.uonify.com/','https://inventario-dev.uonify.com/','http://127.0.0.1:5182/','http://127.0.0.1:5180/','http://127.0.0.1:5181/','http://127.0.0.1:5182/')
+        callbacks=('https://dev.uonify.com/api/auth/mastererp/callback','https://finanzas-dev.uonify.com/auth/callback','https://ecom-dev.uonify.com/auth/callback','https://transporte-dev.uonify.com/auth/callback','https://nexus-dev.uonify.com/auth/callback','https://inventario-dev.uonify.com/','http://127.0.0.1:5182/','http://127.0.0.1:5180/auth/callback','http://127.0.0.1:5181/auth/callback','http://127.0.0.1:5182/auth/callback','http://127.0.0.1:5183/auth/callback')
+        logouts=('https://finanzas-dev.uonify.com/','https://ecom-dev.uonify.com/','https://transporte-dev.uonify.com/','https://nexus-dev.uonify.com/','https://inventario-dev.uonify.com/','http://127.0.0.1:5182/','http://127.0.0.1:5180/','http://127.0.0.1:5181/','http://127.0.0.1:5182/','http://127.0.0.1:5183/')
         if a.domain=='identity':
             source_web=source_candidate['Resources']['WebClient']['Properties']
             assert all(value in source_web['CallbackURLs'] for value in callbacks)
