@@ -1,0 +1,132 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: MasterERP NEXUS provider onboarding API
+Parameters:
+  Environment: {Type: String, Default: dev, AllowedValues: [dev, qa, prod]}
+  ArtifactBucket: {Type: String}
+  NexusArtifactKey: {Type: String}
+  ExistingAdminApiId: {Type: String}
+  AdminJwtAuthorizerId: {Type: String}
+  DatabaseHost: {Type: String}
+  DatabaseSecretArn: {Type: String}
+  PrivateSubnetIds: {Type: CommaDelimitedList}
+  SecurityGroupIds: {Type: CommaDelimitedList}
+  CognitoIssuer: {Type: String}
+  CognitoClientId: {Type: String}
+  StripeRedirectUrl:
+    Type: String
+    Default: https://nexus-dev.uonify.com/v1/nexus/stripe/callback
+    AllowedPattern: '^https://[A-Za-z0-9.-]+/.*$'
+Resources:
+  StripeConfiguration:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Sub mastererp/${Environment}/nexus/stripe
+      Description: Stripe Connect platform configuration; managed operationally, never exposed to frontends
+      GenerateSecretString:
+        SecretStringTemplate: '{"secret_key":"","connect_client_id":""}'
+        GenerateStringKey: state_hmac_secret
+        PasswordLength: 64
+        ExcludePunctuation: true
+  ConnectorLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub '/aws/lambda/mastererp-${Environment}-nexus', RetentionInDays: 30}
+  AuthorityLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub '/aws/lambda/mastererp-${Environment}-nexus-authority', RetentionInDays: 30}
+  AuthorityRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      Policies:
+        - PolicyName: NexusAuthority
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: ['logs:CreateLogStream', 'logs:PutLogEvents'], Resource: !GetAtt AuthorityLogs.Arn}
+              - {Effect: Allow, Action: 'secretsmanager:GetSecretValue', Resource: !Ref DatabaseSecretArn}
+              - Effect: Allow
+                Action: ['ec2:CreateNetworkInterface', 'ec2:DescribeNetworkInterfaces', 'ec2:DescribeSubnets', 'ec2:DeleteNetworkInterface', 'ec2:AssignPrivateIpAddresses', 'ec2:UnassignPrivateIpAddresses']
+                Resource: '*'
+  AuthorityFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: AuthorityLogs
+    Properties:
+      FunctionName: !Sub mastererp-${Environment}-nexus-authority
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: authority_handler.lambda_handler
+      MemorySize: 256
+      Timeout: 15
+      Role: !GetAtt AuthorityRole.Arn
+      Code: {S3Bucket: !Ref ArtifactBucket, S3Key: !Ref NexusArtifactKey}
+      VpcConfig: {SubnetIds: !Ref PrivateSubnetIds, SecurityGroupIds: !Ref SecurityGroupIds}
+      Environment:
+        Variables:
+          DATABASE_HOST: !Ref DatabaseHost
+          DATABASE_SECRET_ARN: !Ref DatabaseSecretArn
+          COGNITO_ISSUER: !Ref CognitoIssuer
+          COGNITO_APP_CLIENT_ID: !Ref CognitoClientId
+  ConnectorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      Policies:
+        - PolicyName: NexusConnector
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: ['logs:CreateLogStream', 'logs:PutLogEvents'], Resource: !GetAtt ConnectorLogs.Arn}
+              - {Effect: Allow, Action: 'secretsmanager:GetSecretValue', Resource: !Ref StripeConfiguration}
+              - {Effect: Allow, Action: 'lambda:InvokeFunction', Resource: !GetAtt AuthorityFunction.Arn}
+  ConnectorFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: ConnectorLogs
+    Properties:
+      FunctionName: !Sub mastererp-${Environment}-nexus
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: handler.lambda_handler
+      MemorySize: 256
+      Timeout: 25
+      Role: !GetAtt ConnectorRole.Arn
+      Code: {S3Bucket: !Ref ArtifactBucket, S3Key: !Ref NexusArtifactKey}
+      Environment:
+        Variables:
+          NEXUS_STRIPE_SECRET_ARN: !Ref StripeConfiguration
+          NEXUS_STRIPE_REDIRECT_URL: !Ref StripeRedirectUrl
+          NEXUS_AUTHORITY_FUNCTION: !Ref AuthorityFunction
+  ConnectorIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref ExistingAdminApiId
+      IntegrationType: AWS_PROXY
+      IntegrationMethod: POST
+      IntegrationUri: !GetAtt ConnectorFunction.Arn
+      PayloadFormatVersion: '2.0'
+      TimeoutInMillis: 29000
+  StripeOnboardingRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ExistingAdminApiId
+      RouteKey: 'POST /v1/companies/{company_id}/nexus/payment-providers/stripe/onboarding'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AdminJwtAuthorizerId
+      Target: !Join ['/', ['integrations', !Ref ConnectorIntegration]]
+  ConnectorPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ConnectorFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/POST/v1/companies/*/nexus/payment-providers/stripe/onboarding'
+Outputs:
+  NexusFunctionArn: {Value: !GetAtt ConnectorFunction.Arn}
+  NexusAuthorityFunctionArn: {Value: !GetAtt AuthorityFunction.Arn}
+  StripeConfigurationArn: {Value: !Ref StripeConfiguration}

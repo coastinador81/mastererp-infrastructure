@@ -2,6 +2,12 @@
 
 Hosting independiente DEV para `nexus-dev.uonify.com`, siguiendo el patrón de E-commerce y Transporte. El código editable pertenece a Platform `frontend/modules/0-uonify/0.3-nexus`.
 
+`resources.yml` declara el inicio de conexiones de proveedores con dos Lambdas: el
+conector sin VPC llama a Stripe y la autoridad dentro de la VPC valida permisos y escribe
+en PostgreSQL. Sus roles son separados; solo el conector puede invocar la autoridad. La
+configuración Stripe se crea en Secrets Manager mediante CloudFormation y comienza sin
+credenciales externas. No se habilita hasta configurar la plataforma Connect.
+
 CloudFront sirve el build privado en S3 y enruta `/v1/uonify/*` a Identity API y `/v1/companies/*` a Operations API. Cognito conserva autenticación y cada API vuelve a validar tenant, empresa, módulo y permisos.
 
 Estado DEV (26-11-2026): stack `mastererp-dev-nexus-frontend` en `UPDATE_COMPLETE`, distribución `E27RZ8LDICFGJW` preservada, TLS 1.3, S3 privado y entrada HTTPS directa con HTTP 200. La CloudFront Function de redirección fue retirada mediante change set; ningún recurso restante fue reemplazado.
