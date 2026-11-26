@@ -10,7 +10,7 @@ class CompositionTest(unittest.TestCase):
         _, template = assemble()
         routes = [r['Properties'] for r in template['Resources'].values()
                   if r['Type'] == 'AWS::ApiGatewayV2::Route' and '/compras/' in r['Properties']['RouteKey']]
-        self.assertEqual(len(routes), 14)  # existing health, options, 3 x CRUD
+        self.assertEqual(len(routes), 20)  # existing health/options/CRUD plus six suggestions routes
         for route in routes:
             self.assertEqual(route['Target']['Fn::Join'][1][1], {'Ref': 'ComprasIntegrationRecovered'})
             if not route['RouteKey'].endswith('/health'):

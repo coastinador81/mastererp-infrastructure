@@ -71,7 +71,7 @@ def main():
         assert all(x['PhysicalResourceId'] not in (live_integrations if x['ResourceType'].endswith('Integration') else live_routes) for x in lost)
         assert changed <= mutable | removed
         additions = set(assembled['Resources'])-set(actual['Resources'])
-        assert additions <= {prefix+suffix for prefix in ('Solicitudes','Ordenes','Facturas') for suffix in ('ListRoute','DetailRoute','CreateRoute','UpdateRoute','ListPermission','DetailPermission','CreatePermission','UpdatePermission')} | {'ComprasOptionsRoute','ComprasOptionsPermission'} and all(assembled['Resources'][x]['Type'] in ('AWS::ApiGatewayV2::Route','AWS::Lambda::Permission','AWS::ApiGatewayV2::Integration') for x in additions)
+        assert additions <= {prefix+suffix for prefix in ('Solicitudes','Ordenes','Facturas') for suffix in ('ListRoute','DetailRoute','CreateRoute','UpdateRoute','ListPermission','DetailPermission','CreatePermission','UpdatePermission')} | {'ComprasOptionsRoute','ComprasOptionsPermission'} | {'ComprasSuggestion'+operation+suffix for operation in ('List','Detail','Create','Update','Cancel','Approve') for suffix in ('Route','Permission')} and all(assembled['Resources'][x]['Type'] in ('AWS::ApiGatewayV2::Route','AWS::Lambda::Permission','AWS::ApiGatewayV2::Integration') for x in additions)
         bucket = previous['ArtifactBucket']
         assert store.get_bucket_location(Bucket=bucket)['LocationConstraint'] == 'us-west-1'
         assert all(store.get_public_access_block(Bucket=bucket)['PublicAccessBlockConfiguration'].values())
@@ -126,7 +126,16 @@ def main():
                     if y['Action']=='Remove':
                         assert y['LogicalResourceId'] in missing
                         assert missing[y['LogicalResourceId']] not in live_integrations | live_routes
-                    else:assert y['Action'] in ('Add','Modify')
+                    else:
+                        assert y['Action'] in ('Add','Modify')
+                        if y['Action']=='Add':
+                            assert y['LogicalResourceId'].startswith('ComprasSuggestion'), 'Unexpected added resource'
+                        else:
+                            assert y['LogicalResourceId'] in ('ComprasFunction','ComprasIntegrationRecovered'), 'Unrelated nested modification'
+                            if y['LogicalResourceId']=='ComprasFunction':
+                                assert all(d.get('Target',{}).get('Name')=='Code' for d in y.get('Details',[])), 'Only Compras code may change'
+                            else:
+                                assert all(d.get('Target',{}).get('Name')=='IntegrationUri' and d.get('ChangeSource')=='ResourceAttribute' and d.get('CausingEntity')=='ComprasFunction.Arn' for d in y.get('Details',[])), 'Only reference to unchanged Compras ARN allowed'
                 (args.output/'nested-change-set.json').write_text(json.dumps(child_plan,default=str,indent=2))
         c.execute_change_set(StackName=saved['stack'],ChangeSetName=saved['change_set'])
         c.get_waiter('stack_update_complete').wait(StackName=saved['stack'])
