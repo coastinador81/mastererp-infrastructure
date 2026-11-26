@@ -14,8 +14,12 @@ Parameters:
   CognitoClientId: {Type: String}
   StripeRedirectUrl:
     Type: String
-    Default: https://nexus-dev.uonify.com/v1/nexus/stripe/callback
+    Default: https://nexus-dev.uonify.com/
     AllowedPattern: '^https://[A-Za-z0-9.-]+/.*$'
+  StripeApiVersion:
+    Type: String
+    Default: 2026-11-18.endive
+    AllowedPattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}\.[a-z]+$'
 Resources:
   StripeConfiguration:
     Type: AWS::SecretsManager::Secret
@@ -100,6 +104,7 @@ Resources:
         Variables:
           NEXUS_STRIPE_SECRET_ARN: !Ref StripeConfiguration
           NEXUS_STRIPE_REDIRECT_URL: !Ref StripeRedirectUrl
+          NEXUS_STRIPE_API_VERSION: !Ref StripeApiVersion
           NEXUS_AUTHORITY_FUNCTION: !Ref AuthorityFunction
   ConnectorIntegration:
     Type: AWS::ApiGatewayV2::Integration
@@ -118,6 +123,21 @@ Resources:
       AuthorizationType: JWT
       AuthorizerId: !Ref AdminJwtAuthorizerId
       Target: !Join ['/', ['integrations', !Ref ConnectorIntegration]]
+  StripeCompletionRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ExistingAdminApiId
+      RouteKey: 'POST /v1/companies/{company_id}/nexus/payment-providers/stripe/onboarding/complete'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AdminJwtAuthorizerId
+      Target: !Join ['/', ['integrations', !Ref ConnectorIntegration]]
+  StripeWebhookRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ExistingAdminApiId
+      RouteKey: 'POST /v1/nexus/webhooks/stripe'
+      AuthorizationType: NONE
+      Target: !Join ['/', ['integrations', !Ref ConnectorIntegration]]
   ConnectorPermission:
     Type: AWS::Lambda::Permission
     Properties:
@@ -126,6 +146,22 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceAccount: !Ref AWS::AccountId
       SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/POST/v1/companies/*/nexus/payment-providers/stripe/onboarding'
+  CompletionPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ConnectorFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/POST/v1/companies/*/nexus/payment-providers/stripe/onboarding/complete'
+  WebhookPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ConnectorFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/POST/v1/nexus/webhooks/stripe'
 Outputs:
   NexusFunctionArn: {Value: !GetAtt ConnectorFunction.Arn}
   NexusAuthorityFunctionArn: {Value: !GetAtt AuthorityFunction.Arn}

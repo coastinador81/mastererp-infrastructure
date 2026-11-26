@@ -8,6 +8,11 @@ en PostgreSQL. Sus roles son separados; solo el conector puede invocar la autori
 configuración Stripe se crea en Secrets Manager mediante CloudFormation y comienza sin
 credenciales externas. No se habilita hasta configurar la plataforma Connect.
 
+El stack declara inicio y finalización autenticados por empresa, además del webhook
+Stripe público sin JWT. El webhook no queda abierto funcionalmente: la Lambda exige
+`Stripe-Signature`, secreto de endpoint y ventana temporal antes de tocar la autoridad
+VPC. CloudFront enruta `/v1/nexus/*` hacia el API existente y no almacena respuestas.
+
 CloudFront sirve el build privado en S3 y enruta `/v1/uonify/*` a Identity API y `/v1/companies/*` a Operations API. Cognito conserva autenticación y cada API vuelve a validar tenant, empresa, módulo y permisos.
 
 Estado DEV (26-11-2026): stack `mastererp-dev-nexus-frontend` en `UPDATE_COMPLETE`, distribución `E27RZ8LDICFGJW` preservada, TLS 1.3, S3 privado y entrada HTTPS directa con HTTP 200. La CloudFront Function de redirección fue retirada mediante change set; ningún recurso restante fue reemplazado.
