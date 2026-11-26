@@ -16,6 +16,10 @@ Parameters:
     Type: String
     Default: https://nexus-dev.uonify.com/v1/nexus/stripe/callback
     AllowedPattern: '^https://[A-Za-z0-9.-]+/.*$'
+  StripeApiVersion:
+    Type: String
+    Default: 2026-11-18.endive
+    AllowedPattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}\.[a-z]+$'
 Resources:
   StripeConfiguration:
     Type: AWS::SecretsManager::Secret
@@ -100,6 +104,7 @@ Resources:
         Variables:
           NEXUS_STRIPE_SECRET_ARN: !Ref StripeConfiguration
           NEXUS_STRIPE_REDIRECT_URL: !Ref StripeRedirectUrl
+          NEXUS_STRIPE_API_VERSION: !Ref StripeApiVersion
           NEXUS_AUTHORITY_FUNCTION: !Ref AuthorityFunction
   ConnectorIntegration:
     Type: AWS::ApiGatewayV2::Integration
