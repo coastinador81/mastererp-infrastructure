@@ -1,4 +1,4 @@
-"""Prepare/execute change sets for Nexus static hosting (nexus-dev.uonify.com)."""
+"""Prepare/execute change sets for the Nexus compatibility entry."""
 import argparse
 import json
 import time

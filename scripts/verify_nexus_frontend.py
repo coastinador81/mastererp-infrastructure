@@ -1,6 +1,5 @@
-"""Read-only verification of Nexus hello world (nexus-dev.uonify.com)."""
+"""Read-only verification of the historical Nexus entry and canonical redirect."""
 import argparse
-import hashlib
 import json
 import socket
 import ssl
@@ -11,6 +10,7 @@ from pathlib import Path
 import boto3
 
 DOMAIN = "nexus-dev.uonify.com"
+CANONICAL_URL = "https://dev.uonify.com/espacio/nexus"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -40,20 +40,34 @@ def main():
     with socket.create_connection((DOMAIN, 443), timeout=20) as tcp:
         with ssl.create_default_context().wrap_socket(tcp, server_hostname=DOMAIN) as tls:
             report["tls"] = {"version": tls.version(), "subjectAltName": tls.getpeercert()["subjectAltName"]}
-    with urllib.request.urlopen("https://" + DOMAIN + "/", timeout=30) as response:
-        html = response.read()
-        report["https"] = {
-            "status": response.status,
-            "content_type": response.headers["Content-Type"],
-            "sha256": hashlib.sha256(html).hexdigest(),
+    try:
+        urllib.request.build_opener(NoRedirect()).open("https://" + DOMAIN + "/", timeout=30)
+        raise AssertionError("Historical HTTPS entry did not redirect")
+    except urllib.error.HTTPError as error:
+        assert error.code == 308 and error.headers["Location"] == CANONICAL_URL
+        assert error.headers["Referrer-Policy"] == "no-referrer"
+        report["canonical_redirect"] = {
+            "status": error.code,
+            "location": error.headers["Location"],
         }
-        assert response.status == 200 and "text/html" in response.headers["Content-Type"]
-    text = html.decode("utf-8")
-    assert "Nexus" in text and "Hola mundo" in text
-    assert "Centro transversal de integraciones y proveedores" in text
-    with urllib.request.urlopen("https://" + DOMAIN + "/shared/Inter-latin-variable.woff2", timeout=30) as response:
-        assert response.status == 200 and "font" in response.headers["Content-Type"]
-        report["font_content_type"] = response.headers["Content-Type"]
+    navigation = urllib.request.Request(
+        CANONICAL_URL,
+        headers={
+            "Accept": "text/html",
+            "Sec-Fetch-Dest": "document",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Site": "none",
+            "Sec-Fetch-User": "?1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(navigation, timeout=30) as response:
+            assert response.status == 200
+            report["canonical_gate"] = response.status
+    except urllib.error.HTTPError as error:
+        assert error.code == 401
+        assert error.headers["WWW-Authenticate"].startswith('Basic realm="Uonify DEV"')
+        report["canonical_gate"] = error.code
     try:
         urllib.request.build_opener(NoRedirect()).open("http://" + DOMAIN + "/", timeout=30)
         raise AssertionError("HTTP did not redirect")
@@ -70,16 +84,13 @@ def main():
     report["public_access_block"] = s3.get_public_access_block(Bucket=bucket)["PublicAccessBlockConfiguration"]
     assert all(report["public_access_block"].values())
     assert s3.get_bucket_policy_status(Bucket=bucket)["PolicyStatus"]["IsPublic"] is False
-    head = s3.head_object(Bucket=bucket, Key="index.html")
-    assert "text/html" in head["ContentType"]
-    body = s3.get_object(Bucket=bucket, Key="index.html")["Body"].read()
-    assert body == html
-    report["s3_html_matches_https"] = True
     dist = session.client("cloudfront").get_distribution(Id=distribution)["Distribution"]
     assert dist["Status"] == "Deployed"
     assert dist["DistributionConfig"]["Aliases"]["Items"] == [DOMAIN]
     config = dist["DistributionConfig"]
     assert config["DefaultCacheBehavior"]["ViewerProtocolPolicy"] == "redirect-to-https"
+    associations = config["DefaultCacheBehavior"]["FunctionAssociations"]["Items"]
+    assert len(associations) == 1 and associations[0]["EventType"] == "viewer-request"
     origin = config["Origins"]["Items"][0]
     assert origin["DomainName"] == bucket + ".s3.us-west-1.amazonaws.com"
     args.output.parent.mkdir(parents=True, exist_ok=True)

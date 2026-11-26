@@ -1,6 +1,6 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "MasterERP Nexus static frontend: S3, OAC, CloudFront, Route53, OIDC publisher",
+  "Description": "MasterERP Nexus compatibility entry: CloudFront redirect to the canonical Uonify space",
   "Parameters": {
     "Environment": {
       "Type": "String",
@@ -18,6 +18,12 @@
     "FrontendCertificateArn": {
       "Type": "String",
       "Description": "ACM certificate ARN in us-east-1 (DNS validated for FrontendDomainName)"
+    },
+    "CanonicalNexusUrl": {
+      "Type": "String",
+      "Default": "https://dev.uonify.com/espacio/nexus",
+      "AllowedPattern": "^https://[A-Za-z0-9.-]+/.*$",
+      "Description": "Canonical Uonify space. Tokens and query parameters are intentionally not forwarded."
     }
   },
   "Resources": {
@@ -56,6 +62,20 @@
         }
       }
     },
+    "NexusCanonicalRedirect": {
+      "Type": "AWS::CloudFront::Function",
+      "Properties": {
+        "AutoPublish": true,
+        "Name": { "Fn::Sub": "mastererp-${Environment}-nexus-canonical-redirect" },
+        "FunctionConfig": {
+          "Comment": "Redirect the historical Nexus hostname to its canonical Uonify space",
+          "Runtime": "cloudfront-js-2.0"
+        },
+        "FunctionCode": {
+          "Fn::Sub": "function handler(event) { return { statusCode: 308, statusDescription: 'Permanent Redirect', headers: { location: { value: '${CanonicalNexusUrl}' }, 'cache-control': { value: 'public, max-age=300' }, 'referrer-policy': { value: 'no-referrer' } } }; }"
+        }
+      }
+    },
     "NexusFrontendDistribution": {
       "Type": "AWS::CloudFront::Distribution",
       "Properties": {
@@ -86,7 +106,13 @@
             "AllowedMethods": ["GET", "HEAD"],
             "CachedMethods": ["GET", "HEAD"],
             "Compress": true,
-            "CachePolicyId": "658327ea-f89d-4fab-a63d-7e88639e58f6"
+            "CachePolicyId": "658327ea-f89d-4fab-a63d-7e88639e58f6",
+            "FunctionAssociations": [
+              {
+                "EventType": "viewer-request",
+                "FunctionARN": { "Fn::GetAtt": ["NexusCanonicalRedirect", "FunctionARN"] }
+              }
+            ]
           },
           "ViewerCertificate": {
             "AcmCertificateArn": { "Ref": "FrontendCertificateArn" },
@@ -219,6 +245,7 @@
     "FrontendDistributionId": { "Value": { "Ref": "NexusFrontendDistribution" } },
     "FrontendDistributionDomain": { "Value": { "Fn::GetAtt": ["NexusFrontendDistribution", "DomainName"] } },
     "FrontendPublisherRoleArn": { "Value": { "Fn::GetAtt": ["NexusFrontendPublisherRole", "Arn"] } },
-    "FrontendUrl": { "Value": { "Fn::Sub": "https://${FrontendDomainName}" } }
+    "FrontendUrl": { "Value": { "Fn::Sub": "https://${FrontendDomainName}" } },
+    "CanonicalNexusUrl": { "Value": { "Ref": "CanonicalNexusUrl" } }
   }
 }

@@ -1,6 +1,8 @@
 # Hosting Nexus DEV
 
-Dominio: **https://nexus-dev.uonify.com/**
+Entrada histórica: **https://nexus-dev.uonify.com/**
+
+Destino canónico: **https://dev.uonify.com/espacio/nexus**
 
 ## Despliegue de infraestructura
 
@@ -21,6 +23,6 @@ python scripts/verify_nexus_frontend.py --profile mastererp-admin --output .curs
 
 ## Publicación de contenido
 
-Desde Platform (OIDC rol `mastererp-dev-nexus-frontend-github-role`): workflow `publish-nexus-uonify.yml` empaqueta `frontend/modules/0-uonify/0.3-nexus/nexus-web/index.html` y fuentes Inter compartidas.
+La interfaz se publica como parte de Uonify. La entrada histórica responde con una redirección 308 generada por CloudFront Function; no sirve un frontend propio ni reenvía parámetros.
 
-No publicar HTML desde este repositorio.
+El bucket y el rol OIDC se conservan temporalmente para que este cambio no elimine recursos. No publicar HTML desde este repositorio ni desde el workflow histórico de Platform.

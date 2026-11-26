@@ -1,6 +1,8 @@
 # Nexus (0.3)
 
-Hosting DEV de la página estática de Nexus en `nexus-dev.uonify.com`. El HTML/CSS/JS editable vive en Platform (`frontend/modules/0-uonify/0.3-nexus`).
+Entrada de compatibilidad DEV para `nexus-dev.uonify.com`. CloudFront redirige a la única interfaz canónica: `https://dev.uonify.com/espacio/nexus`.
+
+El stack conserva temporalmente S3, OAC y el rol publicador para evitar eliminaciones destructivas en este corte. Ninguno participa en la respuesta al usuario después de asociar la función de redirección. Su retiro requiere un change set separado.
 
 ## Stacks
 
@@ -13,6 +15,6 @@ Scripts: `scripts/deploy_nexus_frontend.py`, `scripts/verify_nexus_frontend.py`.
 
 ## Publicación
 
-Workflow en **Platform**: `.github/workflows/publish-nexus-uonify.yml`. Variables GitHub: `NEXUS_UONIFY_BUCKET`, `NEXUS_UONIFY_DISTRIBUTION_ID`.
+El workflow histórico en **Platform** no publica la interfaz canónica. NEXUS sale con el build de Uonify; el subdominio histórico solo redirige y no reenvía rutas, query strings ni tokens.
 
 Ver `HOSTING.md` para detalle operativo.
