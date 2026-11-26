@@ -23,12 +23,33 @@ Solicitud → orden → factura de proveedor. Listado paginado, detalle, creaci�
 
 API existente qx8nmypdhi y autorizador del stack mastererp-dev-onboarding. No se reimporta ni se cambia su CORS. El stack de Administración permanece anidado en Finanzas. Ver [contrato, despliegue y pruebas](../../../../docs/PURCHASE_DRAFTS_DEV.md) y la pantalla compartida [purchases](screens/purchases/README.md).
 
-## Sugerencias (candidato, sin desplegar)
+## Sugerencias desplegadas DEV
 
-Se preparan seis rutas nativas de API Gateway y sus permisos exclusivos para
-listar, crear, consultar, ajustar, cancelar y aprobar sugerencias usando la
-integracion y Lambda Compras existentes. JWT, scopes y autorizador se conservan.
-No se reimporta OpenAPI ni se crea otra API/Lambda. Requiere aplicar primero
-113/114 de Database y publicar el paquete de Compras de Platform. Revisar el
-change set del propietario Finance/Administration antes de ejecutar. Sin
-despliegue ni pruebas HTTP reales de estas rutas en esta entrega.
+Seis rutas nativas JWT y sus permisos exclusivos permiten listar, crear,
+consultar, ajustar, cancelar y aprobar mediante mastererp-dev-adm-compras,
+API qx8nmypdhi e integración 8h8xxe1. Los stacks propietarios siguen siendo
+mastererp-dev-finance → mastererp-dev-administration; no hubo eliminaciones,
+reemplazos, reimportación OpenAPI ni cambios en otras funciones.
+
+Database 114/115 pasó preflight y aplicación/reaplicación con pruebas reales.
+CloudFormation actualizó únicamente el código de Compras, su referencia de
+integración y las nuevas rutas. El ZIP incluye los metadatos del driver pg8000
+puro Python; el empaquetador rechaza dependencias incompletas.
+
+El hosting mastererp-dev-finance-frontend conserva distribución E1S38NCRMLNTNV,
+DNS, certificado y orígenes. Añade solo lecturas sin caché para
+/v1/catalog/suppliers* y /v1/products* hacia ExistingAdminApi, conservando
+Authorization y validación backend. No abre S3 ni crea otra API.
+
+Verificado el 27-11-2026 por HTTP y navegador publicado: persistencia,
+idempotencia y concurrencia, aprobación a orden canónica, recarga y móvil.
+La fixture QA aislada quedó suspendida; Tumandaito no recibió datos de prueba.
+Siete health respondieron 200; Tesorería mantiene un 401 ajeno pendiente.
+El ingreso automático desde Inventario sigue pendiente.
+
+Despliegue reproducible: empaquetar Compras en Platform; ejecutar
+scripts/deploy_purchases.py con prepare-finance y revisar el plan anidado antes
+de execute-finance. Para hosting usar scripts/deploy_finance_frontend.py hosting
+prepare/execute; nunca desplegar la plantilla completa de Finanzas como sustituto.
+Recuperar código mediante la referencia previa ComprasArtifactKey conservando
+las demás claves; no eliminar tablas o recursos para revertir esta entrega.
