@@ -29,7 +29,13 @@ def _mapping(component, rule, stacks):
     }
 
 
-def compare(intent, inventory, ownership):
+def _review_overlap(overlap, policy):
+    allowed = policy.get("allowed_atomic_overlaps", [])
+    return any(item.get("stack_suffix") and overlap["stack"].endswith("-" + item["stack_suffix"])
+               and sorted(item.get("components", [])) == overlap["components"] for item in allowed)
+
+
+def compare(intent, inventory, ownership, policy=None):
     intent = validate_intent(intent)
     if (inventory.get("schema_version") != "deployment-inventory-v1"
             or inventory.get("intent_sha256") != intent["intent_sha256"]):
@@ -65,9 +71,20 @@ def compare(intent, inventory, ownership):
         {"stack": stack, "components": sorted(components)}
         for stack, components in sorted(stack_components.items()) if len(components) > 1
     ]
-    if overlaps:
+    if overlaps and not policy:
         blockers.add("atomic_stack_spans_multiple_components")
-    blockers.add("reusable_template_not_selected")
+    if policy:
+        if (policy.get("schema_version") != "deployment-adoption-policy-v1"
+                or policy.get("operation_mode") != "ADOPT_EXISTING"
+                or policy.get("strategy") != "NO_MUTATION"):
+            raise ValueError("unsupported adoption policy")
+        if any(not _review_overlap(item, policy) for item in overlaps):
+            blockers.add("atomic_stack_spans_multiple_components")
+        if policy.get("template_selection") != "EXISTING_OWNER_STACKS":
+            blockers.add("reusable_template_not_selected")
+    else:
+        blockers.add("reusable_template_not_selected")
+    ready = not blockers and intent["operation_mode"] == "ADOPT_EXISTING"
     return {
         "schema_version": SCHEMA,
         "intent_sha256": intent["intent_sha256"],
@@ -75,9 +92,11 @@ def compare(intent, inventory, ownership):
         "mappings": mappings,
         "shared_stack_overlaps": overlaps,
         "decision": {
+            "adoption_ready": ready,
+            "change_set_required": False if ready else None,
             "change_set_ready": False,
             "blockers": sorted(blockers),
-            "next_action": "REVIEW_OWNERSHIP_AND_ISOLATION",
+            "next_action": "RECORD_NO_MUTATION_RECEIPT" if ready else "REVIEW_OWNERSHIP_AND_ISOLATION",
         },
     }
 
@@ -87,11 +106,13 @@ def main():
     parser.add_argument("--intent", type=Path, required=True)
     parser.add_argument("--inventory", type=Path, required=True)
     parser.add_argument("--ownership", type=Path, required=True)
+    parser.add_argument("--policy", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     result = compare(
         json.loads(args.intent.read_text()), json.loads(args.inventory.read_text()),
         json.loads(args.ownership.read_text()),
+        json.loads(args.policy.read_text()) if args.policy else None,
     )
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(json.dumps({

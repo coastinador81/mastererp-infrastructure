@@ -1,0 +1,16 @@
+{
+  "schema_version": "deployment-adoption-policy-v1",
+  "operation_mode": "ADOPT_EXISTING",
+  "strategy": "NO_MUTATION",
+  "template_selection": "EXISTING_OWNER_STACKS",
+  "allowed_atomic_overlaps": [
+    {
+      "stack_suffix": "catalog",
+      "components": ["erp.catalog@1", "erp.inventory@1"]
+    },
+    {
+      "stack_suffix": "operations",
+      "components": ["erp.inventory@1", "erp.orders@1", "erp.transport@1"]
+    }
+  ]
+}
