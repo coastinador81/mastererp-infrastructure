@@ -4,6 +4,8 @@ Hosting independiente DEV para `nexus-dev.uonify.com`, siguiendo el patrón de E
 
 CloudFront sirve el build privado en S3 y enruta `/v1/uonify/*` a Identity API y `/v1/companies/*` a Operations API. Cognito conserva autenticación y cada API vuelve a validar tenant, empresa, módulo y permisos.
 
+Estado DEV (26-11-2026): stack `mastererp-dev-nexus-frontend` en `UPDATE_COMPLETE`, distribución `E27RZ8LDICFGJW` preservada, TLS 1.3, S3 privado y entrada HTTPS directa con HTTP 200. La CloudFront Function de redirección fue retirada mediante change set; ningún recurso restante fue reemplazado.
+
 ## Stacks
 
 | Stack | Región | Plantilla |
