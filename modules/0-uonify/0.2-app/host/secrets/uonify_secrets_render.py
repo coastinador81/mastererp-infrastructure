@@ -38,6 +38,7 @@ REGION = 'eu-west-1'
 AWS = os.environ.get('UONIFY_AWS_BIN', '/usr/local/bin/aws')
 RUN_PATH = '/uonify/dev/run'
 EDGE_PARAM = '/uonify/dev/edge/origin-verify'
+ADMIN_EMAIL_SECRET = '/uonify/dev/admin-email-ses'
 EMPTY_MARKER = '__UONIFY_EMPTY_FILE__'
 
 BACKEND_DIR = '/run/uonify'
@@ -167,6 +168,21 @@ def fetch_edge_secret():
             return None, item.get('Version'), 'formato no válido (1 o 2 líneas [A-Za-z0-9_-]{32,256})'
         return ('\n'.join(lines) + '\n').encode('ascii'), item.get('Version'), len(lines)
     return None, None, 'no existe'
+
+
+def fetch_admin_email_secret():
+    data = aws_json(['secretsmanager', 'get-secret-value', '--secret-id', ADMIN_EMAIL_SECRET],
+                    f'get-secret-value {ADMIN_EMAIL_SECRET}')
+    try:
+        value = json.loads(data['SecretString'])
+        access = value['access_key_id'].encode('ascii')
+        secret = value['secret_access_key'].encode('ascii')
+        if not re.fullmatch(rb'[A-Z0-9]{16,128}', access) or not 20 <= len(secret) <= 256:
+            raise ValueError
+    except (KeyError, TypeError, ValueError, UnicodeError, json.JSONDecodeError) as exc:
+        raise Fatal('la credencial técnica de correo no tiene la forma esperada') from exc
+    return {'ses-access-key-id': (access, data.get('VersionId'), False),
+            'ses-secret-access-key': (secret, data.get('VersionId'), False)}
 
 
 def validate_core(files):
@@ -343,6 +359,7 @@ def main():
     if os.geteuid() != 0:
         raise Fatal('hay que ejecutarlo como root')
     files, notes = fetch_run_parameters()
+    files.update(fetch_admin_email_secret())
     for note in notes:
         log('aviso: ' + note)
     password = validate_core(files)

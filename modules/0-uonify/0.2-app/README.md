@@ -181,6 +181,11 @@ Las reglas están en las Reglas comunes, sección 3 (D3). En infraestructura la 
 - Despliegue del backend desde git (imágenes construidas desde el repo y desplegadas por digest): sin CI y pendiente de decisión del dueño.
 - `images/`: construir las imágenes desde git; hoy son overlays selladas por ID sobre imágenes que solo existen en el Mac.
 - `ops/`: ⚠ alarmas, simulacro de copia y comprobaciones de seguridad por SSM, que no existen (ver «Operación»); la paridad de imágenes irá en el documento `uonify-dev-comprobar` de `despliegue.yml`. El presupuesto, solo con avisos, es opcional en `ops/base.yml` y no está desplegado.
-- Correo saliente: no hay salida SMTP (587, para SES); hoy el correo se queda en mailpit.
+- Correo Admin: SES API en `eu-west-1`, por HTTPS. CloudFormation verifica `uonify.com`
+  con Easy DKIM y crea una identidad técnica limitada a `ses:SendEmail` desde
+  `acceso-dev@uonify.com` hacia `@uonify.com`. Su clave vive cifrada en Secrets Manager y
+  el sincronizador la monta en tmpfs; Mailpit queda solo para desarrollo local. SES continúa
+  en sandbox hasta solicitar acceso de producción, suficiente para destinatarios verificados
+  del dominio durante el alta interna.
 - Anotar el ARN del certificado ACM de `dev.uonify.com` que usa E4N1, comprobado en vivo.
 - Alinear con el estándar (D6) exige otra plantilla: esta solo se despliega en la cuenta 277352717693 y en eu-west-1 (regla `OnlyUonifyAccountInIreland`).

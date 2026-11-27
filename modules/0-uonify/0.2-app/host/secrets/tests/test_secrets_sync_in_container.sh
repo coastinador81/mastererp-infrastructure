@@ -61,7 +61,7 @@ for d in /run/uonify /run/uonify-db /run/uonify-edge; do
   check "$d modo 711 root" '[ "$(meta $d)" = "0:0 711" ]'
 done
 check "ficheros del backend 1000:1000 0400" '[ "$(for f in /run/uonify/*; do meta $f; done | sort -u)" = "1000:1000 400" ]'
-check "8 ficheros en /run/uonify" '[ "$(ls -A /run/uonify | wc -l)" = 8 ]'
+check "10 ficheros en /run/uonify" '[ "$(ls -A /run/uonify | wc -l)" = 10 ]'
 check "contenido idéntico (stripe-test-key)" '[ "$(cat /run/uonify/stripe-test-key)" = sk_test_FAKEstripeSECRET777 ]'
 check "stripe-test-vat21 existe y está vacío" '[ -f /run/uonify/stripe-test-vat21 ] && [ ! -s /run/uonify/stripe-test-vat21 ]'
 check "parámetro String NO volcado" '[ ! -e /run/uonify/plain-text-param ] && grep -q "no es SecureString" $OUT'
@@ -151,7 +151,7 @@ check "corregidas en SSM: se vuelcan y sin avisos" '[ -s /run/uonify/adk-pilot-u
 
 echo "I) ninguna salida contiene valores"
 cat /tmp/out-B.txt /tmp/out-C.txt /tmp/out-H.txt "$OUT" >/tmp/all-out.txt
-check "sin fugas" '! grep -Eq "GOCSPX-FAKE|sk_test_FAKE|pk_test_FAKE|EdgeFAKEsecret|ab12ab12|RkZGRkZG|11111111-2222|no-uuid" /tmp/all-out.txt'
+check "sin fugas" '! grep -Eq "GOCSPX-FAKE|sk_test_FAKE|pk_test_FAKE|EdgeFAKEsecret|FAKE-email-secret|AKIAFAKEEMAIL|ab12ab12|RkZGRkZG|11111111-2222|no-uuid" /tmp/all-out.txt'
 echo "--- salida de ejemplo (escenario B) ---"
 cat /tmp/out-B.txt
 echo
