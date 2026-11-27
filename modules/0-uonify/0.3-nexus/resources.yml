@@ -115,6 +115,14 @@ Resources:
       IntegrationUri: !GetAtt ConnectorFunction.Arn
       PayloadFormatVersion: '2.0'
       TimeoutInMillis: 29000
+  PaymentProviderEligibilityRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ExistingAdminApiId
+      RouteKey: 'GET /v1/companies/{company_id}/nexus/payment-providers'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AdminJwtAuthorizerId
+      Target: !Join ['/', ['integrations', !Ref ConnectorIntegration]]
   StripeOnboardingRoute:
     Type: AWS::ApiGatewayV2::Route
     Properties:
@@ -146,6 +154,14 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceAccount: !Ref AWS::AccountId
       SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/POST/v1/companies/*/nexus/payment-providers/stripe/onboarding'
+  EligibilityPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ConnectorFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/GET/v1/companies/*/nexus/payment-providers'
   CompletionPermission:
     Type: AWS::Lambda::Permission
     Properties:
