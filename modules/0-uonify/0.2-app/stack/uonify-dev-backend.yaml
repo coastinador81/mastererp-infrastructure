@@ -76,8 +76,8 @@ Description: >-
 # - The pre-deploy snapshot is taken by the operator from outside the host
 #   (aws ec2 create-snapshot --volume-id <DataVolumeId output>) before the SSM deploy command;
 #   the host role has no ec2:CreateSnapshot.
-# - No SMTP egress yet: TCP 587 for the SES relay is added in the plan's step-17 batch (a
-#   security group rule change does not interrupt the instance).
+# - El correo Admin usa SES API por el HTTPS 443 ya permitido. Los contenedores no reciben el rol
+#   del host: una identidad técnica limitada se monta desde Secrets Manager mediante tmpfs.
 # - CPU credits: t4g gets no launch credits, so with CpuCredits=standard the host starts at the
 #   20 percent per vCPU baseline and earns 24 credits per hour (max 576). Start QA only when
 #   CPUCreditBalance (AWS/EC2) is at least 100. Standard deviates from the plan's "unlimited +
@@ -177,6 +177,84 @@ Parameters:
       certificates for other names of the shared zone, wildcards included.
 
 Resources:
+  AdminEmailIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: uonify.com
+      DkimAttributes: {SigningEnabled: true}
+      FeedbackAttributes: {EmailForwardingEnabled: true}
+      Tags:
+        - {Key: Project, Value: uonify}
+        - {Key: Env, Value: dev}
+        - {Key: ManagedBy, Value: cloudformation}
+
+  AdminEmailDkimRecords:
+    Type: AWS::Route53::RecordSetGroup
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      RecordSets:
+        - Name: !GetAtt AdminEmailIdentity.DkimDNSTokenName1
+          Type: CNAME
+          TTL: 300
+          ResourceRecords: [!GetAtt AdminEmailIdentity.DkimDNSTokenValue1]
+        - Name: !GetAtt AdminEmailIdentity.DkimDNSTokenName2
+          Type: CNAME
+          TTL: 300
+          ResourceRecords: [!GetAtt AdminEmailIdentity.DkimDNSTokenValue2]
+        - Name: !GetAtt AdminEmailIdentity.DkimDNSTokenName3
+          Type: CNAME
+          TTL: 300
+          ResourceRecords: [!GetAtt AdminEmailIdentity.DkimDNSTokenValue3]
+
+  ExternalAdminEmailIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: eticayservicios@gmail.com
+      FeedbackAttributes: {EmailForwardingEnabled: true}
+      Tags:
+        - {Key: Project, Value: uonify}
+        - {Key: Env, Value: dev}
+        - {Key: ManagedBy, Value: cloudformation}
+
+  AdminEmailSender:
+    Type: AWS::IAM::User
+    Properties:
+      Path: /uonify/
+      Policies:
+        - PolicyName: uonify-dev-admin-email-send
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/uonify.com
+                Condition:
+                  StringEquals: {ses:FromAddress: acceso-dev@uonify.com}
+                  ForAllValues:StringLike:
+                    ses:Recipients:
+                      - '*@uonify.com'
+                      - eticayservicios@gmail.com
+
+  AdminEmailAccessKey:
+    Type: AWS::IAM::AccessKey
+    Properties:
+      UserName: !Ref AdminEmailSender
+
+  AdminEmailCredential:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: /uonify/dev/admin-email-ses
+      Description: Credencial técnica DEV limitada al envío de códigos Admin por SES
+      KmsKeyId: !GetAtt DataKey.Arn
+      SecretString: !Sub
+        - '{"access_key_id":"${AccessKeyId}","secret_access_key":"${SecretAccessKey}"}'
+        - AccessKeyId: !Ref AdminEmailAccessKey
+          SecretAccessKey: !GetAtt AdminEmailAccessKey.SecretAccessKey
+      Tags:
+        - {Key: Project, Value: uonify}
+        - {Key: Env, Value: dev}
+        - {Key: ManagedBy, Value: cloudformation}
+
   # ------------------------------------------------------------------ network (dedicated VPC)
   Vpc:
     Type: AWS::EC2::VPC
@@ -272,8 +350,8 @@ Resources:
           SourcePrefixListId: !Ref CloudFrontOriginFacingPrefixListId
           Description: HTTPS from CloudFront origin-facing IPv4 (managed prefix list, weight 55)
       # Listing egress rules removes the default allow-all egress rule. The VPC resolver (DNS),
-      # IMDS and Amazon Time Sync are not filtered by security groups. No SMTP yet: TCP 587 to
-      # SES is added in the plan's step-17 batch.
+      # IMDS and Amazon Time Sync are not filtered by security groups. El correo usa SES API por
+      # HTTPS; no se abre SMTP 587.
       SecurityGroupEgress:
         - IpProtocol: tcp
           FromPort: 443
@@ -386,6 +464,10 @@ Resources:
             Resource:
               - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/uonify/dev"
               - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/uonify/dev/*"
+          - Sid: ReadAdminEmailCredential
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref AdminEmailCredential
           # Second layer for a shared account (/mastererp/..., /rentprive/...,
           # /aws/reference/secretsmanager/...): even if a broader policy is ever attached, only
           # /uonify/dev and the AWS public /aws/service parameters (no account in the ARN) stay
@@ -416,6 +498,7 @@ Resources:
                 kms:ViaService:
                   - !Sub "ssm.${AWS::Region}.amazonaws.com"
                   - !Sub "s3.${AWS::Region}.amazonaws.com"
+                  - !Sub "secretsmanager.${AWS::Region}.amazonaws.com"
           - Sid: EcrAuthToken
             Effect: Allow
             Action: ecr:GetAuthorizationToken

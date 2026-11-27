@@ -32,7 +32,8 @@ def option(name):
     return args[args.index(name) + 1] if name in args else None
 
 
-if not ('--with-decryption' in args and option('--region') == 'eu-west-1' and option('--output') == 'json'):
+if not (option('--region') == 'eu-west-1' and option('--output') == 'json'
+        and ('--with-decryption' in args or args[:2] == ['secretsmanager', 'get-secret-value'])):
     print('stub: unexpected flags ' + ' '.join(args), file=sys.stderr)
     sys.exit(2)
 if args[:2] == ['ssm', 'get-parameters-by-path']:
@@ -46,6 +47,12 @@ elif args[:2] == ['ssm', 'get-parameters']:
         print(json.dumps({'Parameters': [dict(Name=name, **fixture[name])], 'InvalidParameters': []}))
     else:
         print(json.dumps({'Parameters': [], 'InvalidParameters': [name]}))
+elif args[:2] == ['secretsmanager', 'get-secret-value']:
+    if option('--secret-id') != '/uonify/dev/admin-email-ses':
+        print('stub: unexpected secret', file=sys.stderr); sys.exit(2)
+    print(json.dumps({'VersionId': 'fake-email-v1', 'SecretString': json.dumps({
+        'access_key_id': 'AKIAFAKEEMAIL12345678',
+        'secret_access_key': 'FAKE-email-secret-access-key-1234567890'})}))
 else:
     print('stub: unsupported call', file=sys.stderr)
     sys.exit(2)

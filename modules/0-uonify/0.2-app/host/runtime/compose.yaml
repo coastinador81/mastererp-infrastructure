@@ -120,6 +120,9 @@ x-backend: &backend
 # besides the local one; the overlay forces the admin simple login off on this origin anyway.
 x-env-common: &env-common
   UONIFY_ORIGIN: https://dev.uonify.com
+  UONIFY_ADMIN_EMAIL_TRANSPORT: ses
+  UONIFY_ADMIN_EMAIL_FROM: Uonify <acceso-dev@uonify.com>
+  UONIFY_ADMIN_EMAIL_REGION: eu-west-1
   UONIFY_TEST_DAILY_REQUEST_LIMIT: "50"
   UONIFY_TEST_PROJECT_IDS: ${UONIFY_TEST_PROJECT_IDS?define UONIFY_TEST_PROJECT_IDS in the env file (empty until the owner has a DEV project)}
   UONIFY_CREATIVE_OUTPUT_BUCKETS: ${UONIFY_CREATIVE_OUTPUT_BUCKETS?define UONIFY_CREATIVE_OUTPUT_BUCKETS in the env file (empty keeps the engine fail-closed)}
