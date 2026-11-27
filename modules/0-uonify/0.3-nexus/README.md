@@ -8,7 +8,7 @@ en PostgreSQL. Sus roles son separados; solo el conector puede invocar la autori
 configuración Stripe se crea en Secrets Manager mediante CloudFormation y comienza sin
 credenciales externas. No se habilita hasta configurar la plataforma Connect.
 
-El stack declara inicio y finalización autenticados por empresa, además del webhook
+El stack declara consulta de elegibilidad, inicio y finalización autenticados por empresa, además del webhook
 Stripe público sin JWT. El webhook no queda abierto funcionalmente: la Lambda exige
 `Stripe-Signature`, secreto de endpoint y ventana temporal antes de tocar la autoridad
 VPC. CloudFront enruta `/v1/nexus/*` hacia el API existente y no almacena respuestas.
