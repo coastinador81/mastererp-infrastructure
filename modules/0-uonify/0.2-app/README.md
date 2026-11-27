@@ -183,7 +183,9 @@ Las reglas están en las Reglas comunes, sección 3 (D3). En infraestructura la 
 - `ops/`: ⚠ alarmas, simulacro de copia y comprobaciones de seguridad por SSM, que no existen (ver «Operación»); la paridad de imágenes irá en el documento `uonify-dev-comprobar` de `despliegue.yml`. El presupuesto, solo con avisos, es opcional en `ops/base.yml` y no está desplegado.
 - Correo Admin: SES API en `eu-west-1`, por HTTPS. CloudFormation verifica `uonify.com`
   con Easy DKIM y crea una identidad técnica limitada a `ses:SendEmail` desde
-  `acceso-dev@uonify.com` hacia `@uonify.com`. Su clave vive cifrada en Secrets Manager y
+  `acceso-dev@uonify.com` hacia `@uonify.com` y la excepción nominativa
+  `eticayservicios@gmail.com`. SES solicita verificar esa dirección externa mientras DEV
+  permanezca en sandbox. Su clave vive cifrada en Secrets Manager y
   el sincronizador la monta en tmpfs; Mailpit queda solo para desarrollo local. SES continúa
   en sandbox hasta solicitar acceso de producción, suficiente para destinatarios verificados
   del dominio durante el alta interna.

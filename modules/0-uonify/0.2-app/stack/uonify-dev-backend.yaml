@@ -206,6 +206,16 @@ Resources:
           TTL: 300
           ResourceRecords: [!GetAtt AdminEmailIdentity.DkimDNSTokenValue3]
 
+  ExternalAdminEmailIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: eticayservicios@gmail.com
+      FeedbackAttributes: {EmailForwardingEnabled: true}
+      Tags:
+        - {Key: Project, Value: uonify}
+        - {Key: Env, Value: dev}
+        - {Key: ManagedBy, Value: cloudformation}
+
   AdminEmailSender:
     Type: AWS::IAM::User
     Properties:
@@ -220,7 +230,10 @@ Resources:
                 Resource: !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/uonify.com
                 Condition:
                   StringEquals: {ses:FromAddress: acceso-dev@uonify.com}
-                  ForAllValues:StringLike: {ses:Recipients: '*@uonify.com'}
+                  ForAllValues:StringLike:
+                    ses:Recipients:
+                      - '*@uonify.com'
+                      - eticayservicios@gmail.com
 
   AdminEmailAccessKey:
     Type: AWS::IAM::AccessKey
