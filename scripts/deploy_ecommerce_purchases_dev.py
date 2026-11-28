@@ -163,12 +163,20 @@ def cloudfront_plan(c, args):
 
 
 def review_cloudfront(plan):
+    """Only the distribution may change. CloudFormation also flags the DNS record group as a dynamic,
+    attribute-only reference to FrontendDistribution.DomainName (the alias target stays identical); that
+    single dependent entry is tolerated, anything else is rejected."""
     changes = [entry['ResourceChange'] for entry in plan.get('Changes', [])]
-    assert len(changes) == 1, 'Only the distribution may change'
-    change = changes[0]
-    assert change['LogicalResourceId'] == 'FrontendDistribution' and change['Action'] == 'Modify'
-    assert change.get('Replacement', 'False') == 'False'
-    return [{'action': change['Action'], 'logical': change['LogicalResourceId']}]
+    by_id = {change['LogicalResourceId']: change for change in changes}
+    assert len(by_id) == len(changes) and 'FrontendDistribution' in by_id and set(by_id) <= {'FrontendDistribution', 'FrontendDns'}, \
+        'Only the distribution may change'
+    for change in changes:
+        assert change['Action'] == 'Modify' and change.get('Replacement', 'False') == 'False'
+    if 'FrontendDns' in by_id:
+        for detail in by_id['FrontendDns'].get('Details', []):
+            assert (detail.get('ChangeSource') == 'ResourceAttribute' and detail.get('CausingEntity') == 'FrontendDistribution.DomainName'
+                    and detail.get('Target', {}).get('Name') == 'RecordSets'), 'Unexpected DNS change'
+    return [{'action': change['Action'], 'logical': logical} for logical, change in sorted(by_id.items())]
 
 
 def cloudfront_execute(c, args):
