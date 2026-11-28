@@ -71,7 +71,7 @@ def main():
         assert all(x['PhysicalResourceId'] not in (live_integrations if x['ResourceType'].endswith('Integration') else live_routes) for x in lost)
         assert changed <= mutable | removed
         additions = set(assembled['Resources'])-set(actual['Resources'])
-        assert additions <= {prefix+suffix for prefix in ('Solicitudes','Ordenes','Facturas') for suffix in ('ListRoute','DetailRoute','CreateRoute','UpdateRoute','ListPermission','DetailPermission','CreatePermission','UpdatePermission')} | {'ComprasOptionsRoute','ComprasOptionsPermission'} | {'ComprasSuggestion'+operation+suffix for operation in ('List','Detail','Create','Update','Cancel','Approve') for suffix in ('Route','Permission')} and all(assembled['Resources'][x]['Type'] in ('AWS::ApiGatewayV2::Route','AWS::Lambda::Permission','AWS::ApiGatewayV2::Integration') for x in additions)
+        assert additions <= {prefix+suffix for prefix in ('Solicitudes','Ordenes','Facturas') for suffix in ('ListRoute','DetailRoute','CreateRoute','UpdateRoute','ListPermission','DetailPermission','CreatePermission','UpdatePermission')} | {'OrdenesStatusRoute','OrdenesStatusPermission'} | {'ComprasOptionsRoute','ComprasOptionsPermission'} | {'ComprasSuggestion'+operation+suffix for operation in ('List','Detail','Create','Update','Cancel','Approve') for suffix in ('Route','Permission')} and all(assembled['Resources'][x]['Type'] in ('AWS::ApiGatewayV2::Route','AWS::Lambda::Permission','AWS::ApiGatewayV2::Integration') for x in additions)
         bucket = previous['ArtifactBucket']
         assert store.get_bucket_location(Bucket=bucket)['LocationConstraint'] == 'us-west-1'
         assert all(store.get_public_access_block(Bucket=bucket)['PublicAccessBlockConfiguration'].values())

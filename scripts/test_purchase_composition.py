@@ -10,7 +10,7 @@ class CompositionTest(unittest.TestCase):
         _, template = assemble()
         routes = [r['Properties'] for r in template['Resources'].values()
                   if r['Type'] == 'AWS::ApiGatewayV2::Route' and '/compras/' in r['Properties']['RouteKey']]
-        self.assertEqual(len(routes), 20)  # existing health/options/CRUD plus six suggestions routes
+        self.assertEqual(len(routes), 21)  # health/options/CRUD, six suggestions routes and the manual order status route
         for route in routes:
             self.assertEqual(route['Target']['Fn::Join'][1][1], {'Ref': 'ComprasIntegrationRecovered'})
             if not route['RouteKey'].endswith('/health'):
@@ -24,7 +24,8 @@ class CompositionTest(unittest.TestCase):
         self.assertIn('ComprasFunction', parent['Resources'])
         for relative in parent['Metadata']['MasterERP']['Composition']:
             child = json.loads((root / relative).read_text())
-            self.assertEqual(len(child['Resources']), 8)
+            # Ordenes adds the manual status route and its permission.
+            self.assertEqual(len(child['Resources']), 10 if 'ordenes-compra' in relative else 8)
             self.assertFalse(any(r['Type'] == 'AWS::Lambda::Function' for r in child['Resources'].values()))
 
 
