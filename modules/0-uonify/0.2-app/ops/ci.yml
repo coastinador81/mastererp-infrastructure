@@ -25,8 +25,8 @@ Description: >-
 # El límite uonify-dev-limite impide a estos roles desplegar o tocar la EC2, SSM, KMS,
 # CloudFront, CloudFormation, Secrets Manager, CodeBuild y Lambda; de Lambda solo deja a
 # uonify-dev-gha-montaje 5 acciones sobre la función de pruebas y, de KMS, lo que Lambda pide con
-# su sesión sobre la clave de Lambda. ECR uonify-dev/api y /clips ya existen fuera de cualquier
-# stack: su IMPORT es F1.2, no este stack.
+# su sesión sobre la clave de Lambda. ECR uonify-dev/api, /clips y /conv ya existen fuera de
+# cualquier stack: su IMPORT es F1.2, no este stack.
 # C1a: la confianza exige actor_id 201381683 (cuenta uonify). Es deliberado: un push o un PR de
 # otra cuenta del equipo no obtiene credenciales de AWS y sus pasos con AWS fallan.
 # C1b: el sub lleva los IDs numéricos de la cuenta y del repo (formato inmutable, sonda F1.0), y
@@ -259,7 +259,7 @@ Resources:
       Path: /uonify/
       PermissionsBoundary: !ImportValue uonify-dev-limite-arn
       MaxSessionDuration: 3600
-      Description: CI de platform (uonify-backend-ci.yml, solo push a dev); solo sube imágenes a uonify-dev/api y /clips
+      Description: CI de platform (uonify-backend-ci.yml, solo push a dev); solo sube imágenes a uonify-dev/api, /clips y /conv
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -286,7 +286,8 @@ Resources:
                 Action: ecr:GetAuthorizationToken
                 Resource: "*"
               # Mínimo de push de la guía de ECR, más DescribeImages para comparar el digest de
-              # git-<sha>. Sin borrar, sin políticas y sin tocar las etiquetas inmutables.
+              # git-<sha>. Sin borrar, sin políticas y sin tocar las etiquetas inmutables. conv
+              # (28-11-2026): el mismo manifiesto que api y clips; subirlo no despliega nada.
               - Sid: SubirImagenes
                 Effect: Allow
                 Action:
@@ -300,6 +301,7 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/uonify-dev/api"
                   - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/uonify-dev/clips"
+                  - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/uonify-dev/conv"
 
   RolMigraciones:
     Type: AWS::IAM::Role
