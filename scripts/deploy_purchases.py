@@ -129,7 +129,7 @@ def main():
                     else:
                         assert y['Action'] in ('Add','Modify')
                         if y['Action']=='Add':
-                            assert y['LogicalResourceId'].startswith('ComprasSuggestion'), 'Unexpected added resource'
+                            assert y['LogicalResourceId'].startswith(('ComprasSuggestion','OrdenesStatus')), 'Unexpected added resource'
                         else:
                             assert y['LogicalResourceId'] in ('ComprasFunction','ComprasIntegrationRecovered'), 'Unrelated nested modification'
                             if y['LogicalResourceId']=='ComprasFunction':
