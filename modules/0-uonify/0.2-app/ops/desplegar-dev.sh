@@ -15,7 +15,8 @@
 # desplegar-v1 hace el volcado con la api parada, despliega por digest, comprueba la salud y vuelve atrás solo si
 # algo no arranca; nunca restaura la base. Destino=api (api, materials-worker y billing-worker) o, con --con-clips,
 # api-y-clips (además clips-worker, que tiene que estar en marcha y sin clips en curso). desplegar-conv-v1 solo
-# cambia la línea CONV_DIGEST: para el worker sin cortar turnos, lo recrea, mira su latido y vuelve atrás si falla.
+# cambia la línea CONV_DIGEST: para el worker con margen para el turno en curso, lo recrea, mira su latido y vuelve
+# atrás si falla.
 # Todo queda en ~/uonify-despliegues/<fecha>/ (sin secretos: los documentos nunca los imprimen). Sale con el código
 # del documento de despliegue: 0 bien, 3 paró sin cambios, 4 volvió atrás, 5 vuelta atrás fallida y 6 volvió atrás
 # con la base por delante (o, con --conv, distinta); 1 si para antes de desplegar. Compatible con el bash 3.2 de macOS.

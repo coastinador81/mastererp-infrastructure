@@ -7,12 +7,14 @@
 # (run_conversation_worker.py:27, database.py:14-27) y con otro digest las aplicaría sin el volcado previo de
 # uonify-dev-desplegar-v1. Con el de la api son los mismos bytes, y la api ya las aplicó antes de quedar sana
 # (main.py:70-71, lifespan); aun así, se comprueba que schema_migrations no cambia.
-# Parada sin cortar turnos: SIGTERM con T_TURNO s de margen (docker stop -t, no los 30 s de compose.yaml); con él, el
-# worker acaba el turno en curso y no toma otro (run_conversation_worker.py:36-58). Sin puerta previa de «running»:
-# el worker toma trabajo cada segundo y una puerta así no lo frena. Sin puerta de uony_written_followups: los
-# seguimientos escritos corren en la api (uony_followups.py:205), que esto no toca. Tras la parada, «cortados»
-# cuenta los turnos que quedaron en 'running' (pasarán a 'unknown' y no se repiten). Latido: la fila del worker en
-# uony_conversation_workers (uony_queue_health.py), viva si su latido tiene menos de 30 s.
+# Parada con margen para el turno en curso: SIGTERM con T_TURNO s (docker stop -t, no los 30 s de compose.yaml); con
+# él, el worker acaba ese turno y no toma otro (run_conversation_worker.py:36-58). El margen no cubre todos los turnos
+# (ver Plazos): el que pase de T_TURNO s muere con SIGKILL. Sin puerta previa de «running»: el worker toma trabajo
+# cada segundo y una puerta así no lo frena. Sin puerta de uony_written_followups: los seguimientos escritos corren
+# en la api (uony_followups.py:205), que esto no toca. Tras la parada, «cortados» cuenta los turnos que quedaron en
+# 'running': el que ya llamó a Google no se repite ('unknown' o, si es ADK escrito, 'error'); el que no, puede volver
+# a la cola (uony_queue_lifecycle.py:42-53). Latido: la fila del worker en uony_conversation_workers
+# (uony_queue_health.py), viva si su latido tiene menos de 30 s.
 # Salida: solo «OK <paso>», «PARAR:<CÓDIGO>», ENSAYO_OK, RESULTADO=OK, VUELTA_ATRAS_OK,
 # VUELTA_ATRAS_OK_ESQUEMA_NUEVO o VUELTA_ATRAS_FALLIDA, con datos que no vienen de la imagen; lo demás, al
 # diagnóstico /var/lib/uonify-despliegue/conv-<sello>.diag (0600). Código de salida: 0 OK o ENSAYO_OK; 2 parámetros;
@@ -25,8 +27,8 @@
 # saltarse la foto previa; imprimir texto de la imagen.
 schemaVersion: '2.2'
 description: >-
-  Uonify DEV: conversation-worker al digest que ya corre la api, con foto previa, parada sin cortar turnos, latido y
-  vuelta atrás. Modo=ensayo para antes de tocar servicios o /etc/uonify.
+  Uonify DEV: conversation-worker al digest que ya corre la api, con foto previa, parada con margen para el turno en
+  curso, latido y vuelta atrás. Modo=ensayo para antes de tocar servicios o /etc/uonify.
 parameters:
   Modo: {type: String, interpolationType: ENV_VAR, allowedPattern: '^(ensayo|desplegar)$',
     description: 'ensayo (pasos 1-3, sin tocar servicios ni /etc/uonify) o desplegar. No cambia otro parámetro.'}
@@ -62,7 +64,10 @@ mainSteps:
           readonly URL=https://origin-dev.uonify.com/api/health RESUELVE=origin-dev.uonify.com:443:127.0.0.1
           readonly R_DIGEST='^sha256:[0-9a-f]{64}$' R_HEX='^[0-9a-f]{64}$'
           # Plazos (s): todo antes de T_LIMITE (1800 mata sin trampas, H12.3); la parada empieza antes de T_CAMBIO.
-          # T_TURNO: margen de la parada (un turno escrito tiene 60 s, uony_call_policy.py:39); T_ARRANQUE: 1.er latido.
+          # T_TURNO: margen de la parada. ADK escrito: 60 s para sus llamadas a Gemini (uony_call_policy.py:39).
+          # Clásico y encargos de voz, sin plazo total: hasta 3 llamadas con 60 s de espera cada una, más herramientas
+          # (uony_provider.py:245 y :259, uony_adk_agent.py:286 y :312): el que pase de T_TURNO se corta y sale en
+          # «cortados». T_ARRANQUE: 1.er latido.
           readonly T_LIMITE=1740 T_CAMBIO=660 T_TURNO=180 T_ARRANQUE=120 T_OBSERVA=60
           # Entorno limpio: nada del agente (DOCKER_HOST, COMPOSE_*, CONV_DIGEST…) manda sobre docker ni compose.env.
           DOCKER=(env -i PATH="$PATH" HOME=/root DOCKER_CONFIG=/root/.docker LC_ALL=C.UTF-8 docker)
@@ -228,7 +233,8 @@ mainSteps:
             done
             return 1
           }
-          # Vuelta atrás: el worker anterior, sin cortar el turno del nuevo; compose.env de la copia (por su sha256).
+          # Vuelta atrás: el worker anterior, con margen para el turno del nuevo (T_TURNO s como mucho, menos si queda
+          # poco plazo); compose.env de la copia (por su sha256).
           vuelta_atras() {  # nunca toca otro servicio ni la base: dice si schema_migrations sigue igual
             set +e
             local ok=1 t tmp=/etc/uonify/.compose.env.$SELLO.atras esquema=ilegible e
@@ -298,7 +304,7 @@ mainSteps:
             decir "ENSAYO_OK digest=$Digest conv_anterior=$ConvDigestActual"
             terminar 0
           fi
-          # ---- 4) Copia de compose.env y parada sin cortar turnos: SIGTERM y T_TURNO s; acaba su turno y sale.
+          # ---- 4) Copia de compose.env y parada con margen: SIGTERM y, si no sale en T_TURNO s, SIGKILL (cortados).
           listar || parar DOCKER
           [[ $(intactos) == "$INTACTOS_ANTES" ]] || parar INTACTO_INESTABLE   # sin reinicios desde el paso 1
           en_marcha "$SERVICIO" "$ConvDigestActual" conv && [[ $(campo "$SERVICIO" 8) == "$CONV_ID" ]] \
