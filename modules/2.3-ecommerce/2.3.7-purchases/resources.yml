@@ -1,6 +1,6 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "MasterERP Ecommerce purchase orders API (2.3.7-purchases): completed list, detail and manual status change",
+  "Description": "MasterERP Ecommerce purchase orders API (2.3.7-purchases): completed list, detail, manual status change and catalog cost review",
   "Parameters": {
     "Environment": {
       "Type": "String",
@@ -262,6 +262,30 @@
           "Ref": "ExistingAdminApiId"
         },
         "RouteKey": "PATCH /v1/ecommerce/purchases/orders/{order_id}/estado",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "AdminJwtAuthorizerId"
+        },
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "PurchasesIntegration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "PurchasesCostReviewRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ExistingAdminApiId"
+        },
+        "RouteKey": "POST /v1/ecommerce/purchases/orders/{order_id}/cost-review",
         "AuthorizationType": "JWT",
         "AuthorizerId": {
           "Ref": "AdminJwtAuthorizerId"

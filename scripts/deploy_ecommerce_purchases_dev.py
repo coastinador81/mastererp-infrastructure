@@ -3,7 +3,7 @@
 Phases (each *-plan only creates a reviewable change set; nothing changes until the matching *-execute):
   stack-plan / stack-execute         mastererp-dev-ecommerce-purchases (create or code update)
   cloudfront-plan / cloudfront-execute  mastererp-dev-ecommerce-frontend (adds only /v1/ecommerce/*)
-Requires Database migration 138 applied in DEV first. DEV only; never prod.
+Requires Database migrations 138 and 139 (cost review) applied in DEV first. DEV only; never prod.
 """
 import argparse
 import hashlib
@@ -23,13 +23,17 @@ FINANCE = 'mastererp-dev-finance'
 FRONTEND_STACK = 'mastererp-dev-ecommerce-frontend'
 TEMPLATE = ROOT / 'modules/2.3-ecommerce/2.3.7-purchases/resources.yml'
 FRONTEND_TEMPLATE = ROOT / 'modules/2.3-ecommerce/resources.yml'
+COST_REVIEW_ROUTE = 'POST /v1/ecommerce/purchases/orders/{order_id}/cost-review'
 ROUTES = {'GET /v1/ecommerce/purchases/orders', 'GET /v1/ecommerce/purchases/orders/{order_id}',
-          'PATCH /v1/ecommerce/purchases/orders/{order_id}/estado'}
+          'PATCH /v1/ecommerce/purchases/orders/{order_id}/estado', COST_REVIEW_ROUTE}
+# Resources added after the first release: on an update they may appear as Add (only these), never elsewhere.
+UPDATE_ADDS = {'PurchasesCostReviewRoute': COST_REVIEW_ROUTE}
 ALLOWED = {  # allowlist: logical id -> resource type
     'PurchasesLogs': 'AWS::Logs::LogGroup', 'PurchasesRole': 'AWS::IAM::Role',
     'PurchasesFunction': 'AWS::Lambda::Function', 'PurchasesIntegration': 'AWS::ApiGatewayV2::Integration',
     'PurchasesListRoute': 'AWS::ApiGatewayV2::Route', 'PurchasesDetailRoute': 'AWS::ApiGatewayV2::Route',
-    'PurchasesStatusRoute': 'AWS::ApiGatewayV2::Route', 'PurchasesApiPermission': 'AWS::Lambda::Permission'}
+    'PurchasesStatusRoute': 'AWS::ApiGatewayV2::Route', 'PurchasesCostReviewRoute': 'AWS::ApiGatewayV2::Route',
+    'PurchasesApiPermission': 'AWS::Lambda::Permission'}
 REQUIRED_ENTRIES = {'handler.py', 'ecommerce_purchases_api/handler.py', 'tenant_security/identity_access.py',
                     'tenant_security/foundation_access.py', 'tenant_security/rds-us-west-1-bundle.pem', 'pg8000/__init__.py',
                     'scramp/__init__.py'}
@@ -63,7 +67,8 @@ def review_stack(plan, creating):
         change = entry['ResourceChange']
         logical, kind, action = change['LogicalResourceId'], change['ResourceType'], change['Action']
         assert ALLOWED.get(logical) == kind, 'Resource outside allowlist: ' + logical
-        assert action in (('Add',) if creating else ('Modify',)), f'Unexpected {action} on {logical}'
+        expected = ('Add',) if creating else ('Add', 'Modify') if logical in UPDATE_ADDS else ('Modify',)
+        assert action in expected, f'Unexpected {action} on {logical}'
         assert change.get('Replacement', 'False') == 'False', 'Replacement forbidden: ' + logical
         reviewed.append({'action': action, 'logical': logical, 'type': kind})
     return reviewed
@@ -111,8 +116,12 @@ def stack_plan(c, args):
                                 {'Key': 'Component', 'Value': 'ecommerce-purchases'}])
     cfn.get_waiter('change_set_create_complete').wait(StackName=STACK, ChangeSetName=name, WaiterConfig={'Delay': 5, 'MaxAttempts': 120})
     plan = cfn.describe_change_set(StackName=STACK, ChangeSetName=name)
+    review = review_stack(plan, creating)
+    if not creating:
+        added = {UPDATE_ADDS[r['logical']] for r in review if r['action'] == 'Add'}
+        assert not added & set(before), 'Route keys already exist outside the stack: ' + ', '.join(sorted(added & set(before)))
     record = {'stack': STACK, 'change_set': name, 'creating': creating, 'artifact_sha256': sha, 'artifact_key': key,
-              'source_commit': args.source_commit, 'review': review_stack(plan, creating),
+              'source_commit': args.source_commit, 'review': review,
               'routes_before': {k: v['RouteId'] for k, v in before.items()}}
     args.plan.write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(record['review'], indent=2))
