@@ -1620,7 +1620,7 @@
       "DeletionPolicy": "Retain",
       "UpdateReplacePolicy": "Retain",
       "Properties": {
-        "AuthorizationType": "NONE",
+        "AuthorizationType": "AWS_IAM",
         "RouteKey": "POST /v1/tenants",
         "ApiId": {
           "Ref": "AdminHttpApi"

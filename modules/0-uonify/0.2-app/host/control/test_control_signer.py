@@ -41,6 +41,21 @@ class SignerTests(TestCase):
         self.assertIn('x-uonify-admin-id', headers)
         self.assertNotIn('secret', json.dumps(body).lower())
 
+    def test_customer_creation_is_signed_without_fake_tenant_context(self):
+        captured = {}
+        def open_request(request, timeout):
+            captured['request'] = request
+            return Response()
+        message = self.message(method='POST', path='/v1/tenants')
+        message['tenant_id'] = None
+        message['body'] = {'customer_ref': 'acc_example123456'}
+        with patch.object(signer, 'credentials', return_value=('ACCESS', 'secret', 'token')), \
+             patch.object(signer.urllib.request, 'urlopen', side_effect=open_request):
+            status, _ = signer.signed_request(message)
+        headers = {key.lower(): value for key, value in captured['request'].header_items()}
+        self.assertEqual(status, 200)
+        self.assertNotIn('x-mastererp-tenant-id', headers)
+
 
 if __name__ == '__main__':
     import unittest

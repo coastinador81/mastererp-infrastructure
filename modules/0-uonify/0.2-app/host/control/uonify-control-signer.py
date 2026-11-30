@@ -17,7 +17,7 @@ REGION = 'us-west-1'
 SERVICE = 'execute-api'
 UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 ROUTES = tuple(re.compile(value) for value in (
-    r'POST /v1/installations', rf'GET /v1/installations/{UUID}',
+    r'POST /v1/tenants', r'POST /v1/installations', rf'GET /v1/installations/{UUID}',
     rf'POST /v1/installations/{UUID}/assessments', rf'POST /v1/assessments/{UUID}/decision',
     rf'POST /v1/installations/{UUID}/plans', rf'POST /v1/deployment-plans/{UUID}/decision',
 ))
@@ -55,8 +55,9 @@ def signed_request(message):
     if not isinstance(method, str) or not isinstance(path, str) or not any(
             pattern.fullmatch(method + ' ' + path) for pattern in ROUTES):
         return 403, {'code': 'route_denied', 'error': 'Control route denied'}
-    tenant, admin = str(message.get('tenant_id', '')), str(message.get('admin_id', ''))
-    if not re.fullmatch(UUID, tenant) or not re.fullmatch(UUID, admin):
+    tenant, admin = str(message.get('tenant_id') or ''), str(message.get('admin_id', ''))
+    customer_creation = method == 'POST' and path == '/v1/tenants'
+    if (not customer_creation and not re.fullmatch(UUID, tenant)) or not re.fullmatch(UUID, admin):
         return 400, {'code': 'invalid_context', 'error': 'Invalid control context'}
     body_value = message.get('body')
     body = b'' if body_value is None else json.dumps(body_value, separators=(',', ':'), sort_keys=True).encode()
@@ -65,8 +66,9 @@ def signed_request(message):
     access, secret, token = credentials()
     host = urlsplit(ENDPOINT).netloc
     headers = {'content-type': 'application/json', 'host': host, 'x-amz-date': amz_date,
-               'x-amz-security-token': token, 'x-mastererp-tenant-id': tenant,
-               'x-uonify-admin-id': admin}
+               'x-amz-security-token': token, 'x-uonify-admin-id': admin}
+    if tenant:
+        headers['x-mastererp-tenant-id'] = tenant
     signed = ';'.join(sorted(headers))
     canonical_headers = ''.join(key + ':' + headers[key].strip() + '\n' for key in sorted(headers))
     canonical = '\n'.join((method, path, '', canonical_headers, signed, hashlib.sha256(body).hexdigest()))
