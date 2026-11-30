@@ -51,7 +51,8 @@ def assemble():
     assert {x['Type'] for x in result['Resources'].values()} == {
         'AWS::Lambda::Function', 'AWS::IAM::Role', 'AWS::Logs::LogGroup',
         'AWS::ApiGatewayV2::Integration',
-        'AWS::ApiGatewayV2::Route', 'AWS::Lambda::Permission'}
+        'AWS::ApiGatewayV2::Route', 'AWS::Lambda::Permission',
+        'AWS::S3::Bucket', 'AWS::S3::BucketPolicy'}
     return owners, result
 
 

@@ -13,10 +13,150 @@
         "2.2.1.4-tesoreria/2.2.1.4.6-conciliacion/resources.yml",
         "2.2.1.5-gastos-fondos-menores/resources.yml"
       ],
-      "SharedResources": "API ID is received; identity/database remain external and are not used by technical health handlers"
+      "SharedResources": "API and identity/database remain external. Administration owns the shared private invoice bucket."
     }
   },
   "Parameters": {},
-  "Resources": {},
-  "Outputs": {}
+  "Resources": {
+    "AdministrationInvoiceBucket": {
+      "Type": "AWS::S3::Bucket",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "BucketName": {
+          "Fn::Sub": "mastererp-${Environment}-finance-invoices-${AWS::AccountId}-${AWS::Region}"
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "IgnorePublicAcls": true,
+          "BlockPublicPolicy": true,
+          "RestrictPublicBuckets": true
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "VersioningConfiguration": {
+          "Status": "Enabled"
+        },
+        "CorsConfiguration": {
+          "CorsRules": [
+            {
+              "AllowedOrigins": [
+                {
+                  "Fn::Sub": "https://finanzas-${Environment}.uonify.com"
+                },
+                {
+                  "Fn::If": [
+                    "InvoiceFilesDev",
+                    "http://127.0.0.1:5180",
+                    {
+                      "Ref": "AWS::NoValue"
+                    }
+                  ]
+                }
+              ],
+              "AllowedMethods": [
+                "PUT",
+                "GET",
+                "HEAD"
+              ],
+              "AllowedHeaders": [
+                "content-type",
+                "if-none-match",
+                "x-amz-checksum-sha256",
+                "x-amz-server-side-encryption"
+              ],
+              "MaxAge": 300,
+              "ExposedHeaders": [
+                "ETag",
+                "x-amz-version-id",
+                "x-amz-checksum-sha256"
+              ]
+            }
+          ]
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "MasterERP"
+          },
+          {
+            "Key": "Environment",
+            "Value": {
+              "Ref": "Environment"
+            }
+          },
+          {
+            "Key": "Component",
+            "Value": "finance-invoices"
+          }
+        ]
+      }
+    },
+    "AdministrationInvoiceBucketPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": {
+          "Ref": "AdministrationInvoiceBucket"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "RequireTLS",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "AdministrationInvoiceBucket",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::Sub": "${AdministrationInvoiceBucket.Arn}/*"
+                }
+              ],
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "InvoiceFilesBucketName": {
+      "Value": {
+        "Ref": "AdministrationInvoiceBucket"
+      }
+    }
+  },
+  "Conditions": {
+    "InvoiceFilesDev": {
+      "Fn::Equals": [
+        {
+          "Ref": "Environment"
+        },
+        "dev"
+      ]
+    }
+  }
 }

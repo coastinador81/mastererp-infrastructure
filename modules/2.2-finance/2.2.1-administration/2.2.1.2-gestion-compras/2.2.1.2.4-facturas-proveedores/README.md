@@ -7,8 +7,12 @@ Estado: borradores básicos implementados en DEV; aprobación, emisión y efecto
 Propietario funcional: Finanzas → Administración; responsable nominal pendiente de asignación.
 Dependencias: contexto autorizado de tenant y contratos del padre; reglas y criterios de aceptación se definirán con el Product Owner al priorizar la tarea.
 
-`resources.yml` vacío: reserva documental excluida del despliegue. Los recursos compartidos se declararán una sola vez en el padre común correspondiente.
+El YAML raíz contiene las rutas privadas del submódulo. El bucket común se declara una sola vez en Administración.
 
 ## Entrega básica de compras
 
 Listado paginado, detalle, creación y edición de borradores conectados a documentos existentes. Secuencia solicitud → orden → factura, sin aprobación ni efectos financieros automáticos. Lambda Compras existente; recursos exclusivos en el YAML raíz propietario. Ver [contrato y validación](../../../../../docs/PURCHASE_DRAFTS_DEV.md).
+
+## Archivos de facturas como objetos
+
+Carga privada desde el detalle de Órdenes mediante Compras y S3, sin registrar una factura financiera ni añadir SQL. Ver [contrato, despliegue y límites](../../../../../docs/PURCHASE_INVOICE_FILES_DEV.md).

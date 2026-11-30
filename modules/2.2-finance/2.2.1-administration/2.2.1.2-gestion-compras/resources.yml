@@ -144,6 +144,41 @@
                 }
               ]
             }
+          },
+          {
+            "PolicyName": "PurchaseInvoiceObjects",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:PutObject",
+                    "s3:GetObject"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "${AdministrationInvoiceBucket.Arn}/tenants/*/companies/*/purchase-invoices/orders/*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:ListBucket"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "AdministrationInvoiceBucket",
+                      "Arn"
+                    ]
+                  },
+                  "Condition": {
+                    "StringLike": {
+                      "s3:prefix": "tenants/*/companies/*/purchase-invoices/orders/*"
+                    }
+                  }
+                }
+              ]
+            }
           }
         ],
         "Tags": [
@@ -245,6 +280,9 @@
             "IDENTITY_DB_ENABLED": "true",
             "REQUIRED_API_SCOPE": {
               "Fn::Sub": "mastererp-${Environment}/identity.spaces.read"
+            },
+            "INVOICE_FILES_BUCKET": {
+              "Ref": "AdministrationInvoiceBucket"
             }
           }
         }
