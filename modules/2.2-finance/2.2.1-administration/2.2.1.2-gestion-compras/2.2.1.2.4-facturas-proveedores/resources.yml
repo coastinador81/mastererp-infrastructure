@@ -1,7 +1,12 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
   "Description": "Facturas de compra: rutas privadas; se compone en Administracion, no es un stack independiente.",
-  "Parameters": {},
+  "Parameters": {
+    "InvoiceRecognitionArtifactKey": {
+      "Type": "String",
+      "Description": "Immutable S3 ZIP key of the invoice recognition worker; passed by Finance parent"
+    }
+  },
   "Resources": {
     "FacturasListRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
@@ -315,6 +320,294 @@
         },
         "SourceArn": {
           "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/GET/v1/administration/compras/ordenes/*/archivos-factura/descarga"
+        }
+      }
+    },
+    "InvoiceRecognitionLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/mastererp-${Environment}-adm-facturas-ia"
+        },
+        "RetentionInDays": 14,
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "MasterERP"
+          },
+          {
+            "Key": "Environment",
+            "Value": {
+              "Ref": "Environment"
+            }
+          },
+          {
+            "Key": "Component",
+            "Value": "invoice-recognition"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          }
+        ]
+      }
+    },
+    "InvoiceRecognitionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "InvoiceRecognitionOnly",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "InvoiceRecognitionLogGroup",
+                      "Arn"
+                    ]
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetObject",
+                    "s3:GetObjectVersion"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::mastererp-${Environment}-finance-invoices-${AWS::AccountId}-${AWS::Region}/invoice-recognition/requests/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::mastererp-${Environment}-finance-invoices-${AWS::AccountId}-${AWS::Region}/tenants/*/companies/*/purchase-invoices/orders/*"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetObject",
+                    "s3:PutObject"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::mastererp-${Environment}-finance-invoices-${AWS::AccountId}-${AWS::Region}/invoice-recognition/results/*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "textract:AnalyzeDocument",
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestedRegion": {
+                        "Ref": "AWS::Region"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "MasterERP"
+          },
+          {
+            "Key": "Environment",
+            "Value": {
+              "Ref": "Environment"
+            }
+          },
+          {
+            "Key": "Component",
+            "Value": "invoice-recognition"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          }
+        ]
+      }
+    },
+    "InvoiceRecognitionFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "mastererp-${Environment}-adm-facturas-ia"
+        },
+        "Runtime": "python3.12",
+        "Handler": "handler.lambda_handler",
+        "MemorySize": 512,
+        "Timeout": 60,
+        "Role": {
+          "Fn::GetAtt": [
+            "InvoiceRecognitionRole",
+            "Arn"
+          ]
+        },
+        "Code": {
+          "S3Bucket": {
+            "Ref": "ArtifactBucket"
+          },
+          "S3Key": {
+            "Ref": "InvoiceRecognitionArtifactKey"
+          }
+        },
+        "Environment": {
+          "Variables": {
+            "INVOICE_FILES_BUCKET": {
+              "Fn::Sub": "mastererp-${Environment}-finance-invoices-${AWS::AccountId}-${AWS::Region}"
+            },
+            "ENVIRONMENT": {
+              "Ref": "Environment"
+            }
+          }
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "MasterERP"
+          },
+          {
+            "Key": "Environment",
+            "Value": {
+              "Ref": "Environment"
+            }
+          },
+          {
+            "Key": "Component",
+            "Value": "invoice-recognition"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          }
+        ]
+      }
+    },
+    "InvoiceRecognitionS3Permission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "InvoiceRecognitionFunction"
+        },
+        "Action": "lambda:InvokeFunction",
+        "Principal": "s3.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:s3:::mastererp-${Environment}-finance-invoices-${AWS::AccountId}-${AWS::Region}"
+        }
+      }
+    },
+    "InvoiceRecognitionStartRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ExistingAdminApiId"
+        },
+        "RouteKey": "POST /v1/administration/compras/ordenes/{id}/archivos-factura/reconocimiento",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "AdminJwtAuthorizerId"
+        },
+        "AuthorizationScopes": [
+          {
+            "Fn::Sub": "mastererp-${Environment}/identity.spaces.read"
+          }
+        ],
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "ComprasIntegrationRecovered"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "InvoiceRecognitionStartPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "ComprasFunction"
+        },
+        "Action": "lambda:InvokeFunction",
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/POST/v1/administration/compras/ordenes/*/archivos-factura/reconocimiento"
+        }
+      }
+    },
+    "InvoiceRecognitionReadRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ExistingAdminApiId"
+        },
+        "RouteKey": "GET /v1/administration/compras/ordenes/{id}/archivos-factura/reconocimiento",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "AdminJwtAuthorizerId"
+        },
+        "AuthorizationScopes": [
+          {
+            "Fn::Sub": "mastererp-${Environment}/identity.spaces.read"
+          }
+        ],
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "ComprasIntegrationRecovered"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "InvoiceRecognitionReadPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "ComprasFunction"
+        },
+        "Action": "lambda:InvokeFunction",
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/GET/v1/administration/compras/ordenes/*/archivos-factura/reconocimiento"
         }
       }
     }

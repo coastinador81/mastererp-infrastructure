@@ -96,6 +96,10 @@
       "Type": "String",
       "Default": "qx8nmypdhi",
       "Description": "Existing DEV API ID; preserve physical owner, no import or replacement"
+    },
+    "InvoiceRecognitionArtifactKey": {
+      "Type": "String",
+      "Description": "Immutable worker ZIP key for invoice recognition"
     }
   },
   "Resources": {
@@ -199,6 +203,9 @@
           },
           "AdminJwtAuthorizerId": {
             "Ref": "AdminJwtAuthorizerId"
+          },
+          "InvoiceRecognitionArtifactKey": {
+            "Ref": "InvoiceRecognitionArtifactKey"
           }
         },
         "Tags": [

@@ -47,7 +47,8 @@ def assemble():
                 result[section][key] = value
         function = source['Resources'][capability.title() + 'Function']['Properties']
         assert function['FunctionName']['Fn::Sub'] == 'mastererp-${Environment}-adm-' + capability
-    assert len(owners) == 8 and sum(r['Type']=='AWS::Lambda::Function' for r in result['Resources'].values()) == 8
+    assert len(owners) == 8 and sum(r['Type']=='AWS::Lambda::Function' for r in result['Resources'].values()) == 9
+    assert result['Resources']['InvoiceRecognitionFunction']['Properties']['FunctionName']['Fn::Sub'] == 'mastererp-${Environment}-adm-facturas-ia'
     assert {x['Type'] for x in result['Resources'].values()} == {
         'AWS::Lambda::Function', 'AWS::IAM::Role', 'AWS::Logs::LogGroup',
         'AWS::ApiGatewayV2::Integration',

@@ -103,8 +103,47 @@
             "Key": "Component",
             "Value": "finance-invoices"
           }
-        ]
-      }
+        ],
+        "NotificationConfiguration": {
+          "LambdaConfigurations": [
+            {
+              "Event": "s3:ObjectCreated:*",
+              "Function": {
+                "Fn::GetAtt": [
+                  "InvoiceRecognitionFunction",
+                  "Arn"
+                ]
+              },
+              "Filter": {
+                "S3Key": {
+                  "Rules": [
+                    {
+                      "Name": "prefix",
+                      "Value": "invoice-recognition/requests/"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "ExpireRecognitionJobsOnly",
+              "Status": "Enabled",
+              "Prefix": "invoice-recognition/",
+              "ExpirationInDays": 1,
+              "NoncurrentVersionExpiration": {
+                "NoncurrentDays": 1
+              }
+            }
+          ]
+        }
+      },
+      "DependsOn": [
+        "InvoiceRecognitionS3Permission"
+      ]
     },
     "AdministrationInvoiceBucketPolicy": {
       "Type": "AWS::S3::BucketPolicy",

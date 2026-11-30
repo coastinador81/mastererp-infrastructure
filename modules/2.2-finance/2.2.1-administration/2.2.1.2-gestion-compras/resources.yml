@@ -179,6 +179,28 @@
                 }
               ]
             }
+          },
+          {
+            "PolicyName": "InvoiceRecognitionJobs",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:PutObject",
+                  "Resource": {
+                    "Fn::Sub": "${AdministrationInvoiceBucket.Arn}/invoice-recognition/requests/tenants/*/companies/*/orders/*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": {
+                    "Fn::Sub": "${AdministrationInvoiceBucket.Arn}/invoice-recognition/results/tenants/*/companies/*/orders/*"
+                  }
+                }
+              ]
+            }
           }
         ],
         "Tags": [
@@ -283,7 +305,8 @@
             },
             "INVOICE_FILES_BUCKET": {
               "Ref": "AdministrationInvoiceBucket"
-            }
+            },
+            "INVOICE_RECOGNITION_ENABLED": "true"
           }
         }
       }
