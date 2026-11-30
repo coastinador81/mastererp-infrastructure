@@ -323,6 +323,27 @@
         }
       }
     },
+    "InvoiceObjectsRetireRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "RouteKey": "POST /v1/administration/compras/ordenes/{id}/archivos-factura/retirada",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
+        "AuthorizationScopes": [{"Fn::Sub": "mastererp-${Environment}/identity.spaces.read"}],
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "ComprasIntegrationRecovered"}]]}
+      }
+    },
+    "InvoiceObjectsRetirePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "FunctionName": {"Ref": "ComprasFunction"},
+        "Action": "lambda:InvokeFunction",
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {"Ref": "AWS::AccountId"},
+        "SourceArn": {"Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/POST/v1/administration/compras/ordenes/*/archivos-factura/retirada"}
+      }
+    },
     "InvoiceReceiptCloseRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {

@@ -12,25 +12,36 @@ from deploy_administration import assemble
 ROOT = Path(__file__).resolve().parents[1]
 PARENT = 'mastererp-dev-finance'
 CHILD = 'mastererp-dev-administration'
-ADDED = {'AdministrationInvoiceBucket','AdministrationInvoiceBucketPolicy'} | {
-    'InvoiceObjects'+op+suffix for op in ('Upload','List','Download') for suffix in ('Route','Permission')}
+ADDED = {'InvoiceReceiptCloseRoute', 'InvoiceReceiptClosePermission'}
 
 
 def review_templates(old,new):
     if set(new['Resources'])-set(old['Resources']) != ADDED or set(old['Resources'])-set(new['Resources']):
-        raise ValueError('Only the invoice bucket/policy and three routes/permissions may be added')
+        raise ValueError('Only the receipt-close route and Lambda permission may be added')
     for name,resource in old['Resources'].items():
         expected=copy.deepcopy(resource)
+        if name=='AdministrationInvoiceBucket':
+            actual=copy.deepcopy(new['Resources'][name]['Properties'].get('CorsConfiguration'))
+            origins=actual['CorsRules'][0]['AllowedOrigins']
+            additions=[{'Fn::Sub':'https://inventario-${Environment}.uonify.com'},
+                       {'Fn::If':['InvoiceFilesDev','http://127.0.0.1:5182',{'Ref':'AWS::NoValue'}]}]
+            for addition in additions:
+                if origins.count(addition)!=1:raise ValueError('Expected Inventory invoice CORS origin missing or duplicated')
+                origins.remove(addition)
+            if expected['Properties'].get('CorsConfiguration')!=actual:
+                raise ValueError('Invoice CORS may only add the Inventory DEV origins')
+            expected['Properties']['CorsConfiguration']=new['Resources'][name]['Properties']['CorsConfiguration']
         if name=='ComprasFunction':
             expected['Properties']['Environment']['Variables']['INVOICE_FILES_BUCKET']={'Ref':'AdministrationInvoiceBucket'}
         if name=='ComprasRole':
-            policy=new['Resources'][name]['Properties']['Policies'][-1]
-            expected_policy={'PolicyName':'PurchaseInvoiceObjects','PolicyDocument':{'Version':'2012-10-17','Statement':[
-                {'Effect':'Allow','Action':['s3:PutObject','s3:GetObject'],'Resource':{'Fn::Sub':'${AdministrationInvoiceBucket.Arn}/tenants/*/companies/*/purchase-invoices/orders/*'}},
-                {'Effect':'Allow','Action':['s3:ListBucket'],'Resource':{'Fn::GetAtt':['AdministrationInvoiceBucket','Arn']},
-                 'Condition':{'StringLike':{'s3:prefix':'tenants/*/companies/*/purchase-invoices/orders/*'}}}]}}
-            if policy!=expected_policy:raise ValueError('Unexpected invoice IAM permissions')
-            expected['Properties']['Policies'].append(policy)
+            def canonical(policies):
+                normalized=copy.deepcopy(policies)
+                for policy in normalized:
+                    for statement in policy.get('PolicyDocument',{}).get('Statement',[]):
+                        if isinstance(statement.get('Action'),str):statement['Action']=[statement['Action']]
+                return normalized
+            if canonical(expected['Properties']['Policies'])!=canonical(new['Resources'][name]['Properties']['Policies']):
+                raise ValueError('Compras IAM permissions must remain exactly as deployed')
         if expected!=new['Resources'][name]:raise ValueError('Foreign change: '+name)
     if old['Parameters']!=new['Parameters']:raise ValueError('Parameter changes forbidden')
 
@@ -45,7 +56,8 @@ def review_changes(changes,parent=False):
         elif item['Action']=='Add':
             if name not in ADDED:raise ValueError('Unexpected addition: '+name)
         else:
-            allowed={'ComprasFunction':{'Code','Environment'},'ComprasRole':{'Policies'},'ComprasIntegrationRecovered':{'IntegrationUri'}}
+            allowed={'ComprasFunction':{'Code','Environment'},'ComprasRole':{'Policies'},'ComprasIntegrationRecovered':{'IntegrationUri'},
+                     'AdministrationInvoiceBucket':{'CorsConfiguration'}}
             details=item.get('Details',[])
             if name=='ComprasFunction':
                 details=[d for d in details if not (d.get('Target',{}).get('Name')=='Role' and d.get('ChangeSource')=='ResourceAttribute' and d.get('CausingEntity')=='ComprasRole.Arn' and d.get('Evaluation')=='Dynamic')]

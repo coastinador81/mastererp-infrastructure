@@ -201,6 +201,21 @@
                 }
               ]
             }
+          },
+          {
+            "PolicyName": "RetirePurchaseInvoiceObjects",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:DeleteObject",
+                  "Resource": {
+                    "Fn::Sub": "${AdministrationInvoiceBucket.Arn}/tenants/*/companies/*/purchase-invoices/orders/*"
+                  }
+                }
+              ]
+            }
           }
         ],
         "Tags": [
