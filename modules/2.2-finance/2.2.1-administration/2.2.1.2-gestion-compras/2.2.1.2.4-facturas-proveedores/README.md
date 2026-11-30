@@ -15,7 +15,7 @@ Listado paginado, detalle, creación y edición de borradores conectados a docum
 
 ## Archivos de facturas como objetos
 
-Carga privada desde el detalle de Órdenes mediante Compras y S3, sin registrar una factura financiera ni añadir SQL. Ver [contrato, despliegue y límites](../../../../../docs/PURCHASE_INVOICE_FILES_DEV.md).
+Carga privada desde el detalle de Órdenes mediante Compras y S3, sin registrar una factura financiera. Inventario reutiliza el mismo API para adjuntar y descargar, y agrega `/cierre`, que recibe un objeto obtenido del listado privado antes de cerrar la recepción. La ruta nueva requiere revisión y despliegue junto con Database 142 y Platform. Ver [contrato, despliegue y límites](../../../../../docs/PURCHASE_INVOICE_FILES_DEV.md).
 
 ## Reconocimiento y revisión
 
