@@ -681,7 +681,10 @@
               "Ref": "CognitoAppClientId"
             },
             "ALLOW_TENANT_SELF_REGISTRATION": "false",
-            "AUTH_MODE": "cognito"
+            "AUTH_MODE": "cognito",
+            "CONTROL_PLANE_CALLER_ROLE_ARN": {
+              "Ref": "ControlPlaneCallerRoleArn"
+            }
           }
         },
         "Tags": [
