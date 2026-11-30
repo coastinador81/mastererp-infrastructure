@@ -57,10 +57,18 @@ def review_changes(changes,parent=False):
             if name not in ADDED:raise ValueError('Unexpected addition: '+name)
         else:
             allowed={'ComprasFunction':{'Code','Environment'},'ComprasRole':{'Policies'},'ComprasIntegrationRecovered':{'IntegrationUri'},
-                     'AdministrationInvoiceBucket':{'CorsConfiguration'}}
+                     'AdministrationInvoiceBucket':{'CorsConfiguration'},'AdministrationInvoiceBucketPolicy':{'PolicyDocument'}}
             details=item.get('Details',[])
             if name=='ComprasFunction':
                 details=[d for d in details if not (d.get('Target',{}).get('Name')=='Role' and d.get('ChangeSource')=='ResourceAttribute' and d.get('CausingEntity')=='ComprasRole.Arn' and d.get('Evaluation')=='Dynamic')]
+            if name in ('ComprasRole','AdministrationInvoiceBucketPolicy'):
+                target='Policies' if name=='ComprasRole' else 'PolicyDocument'
+                preserved=[d for d in details if d.get('Target',{}).get('Name')==target
+                           and d.get('ChangeSource')=='ResourceAttribute'
+                           and d.get('CausingEntity')=='AdministrationInvoiceBucket.Arn'
+                           and d.get('Evaluation')=='Dynamic']
+                if len(preserved)!=len(details):raise ValueError('IAM change beyond the existing invoice bucket reference')
+                details=preserved
             if name not in allowed or not details or any(d.get('Target',{}).get('Name') not in allowed[name] for d in details):
                 raise ValueError('Foreign child modification: '+name)
 
