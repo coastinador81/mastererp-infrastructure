@@ -59,9 +59,21 @@
                   "Fn::Sub": "https://finanzas-${Environment}.uonify.com"
                 },
                 {
+                  "Fn::Sub": "https://inventario-${Environment}.uonify.com"
+                },
+                {
                   "Fn::If": [
                     "InvoiceFilesDev",
                     "http://127.0.0.1:5180",
+                    {
+                      "Ref": "AWS::NoValue"
+                    }
+                  ]
+                },
+                {
+                  "Fn::If": [
+                    "InvoiceFilesDev",
+                    "http://127.0.0.1:5182",
                     {
                       "Ref": "AWS::NoValue"
                     }
