@@ -9,6 +9,7 @@ User=root
 Group=root
 RuntimeDirectory=uonify-control
 RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=restart
 ExecStart=/usr/local/libexec/uonify-control-signer.py
 Restart=on-failure
 RestartSec=5s
