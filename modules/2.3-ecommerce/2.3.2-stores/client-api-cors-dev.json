@@ -12,6 +12,7 @@
     "AllowMethods": ["GET", "POST", "PATCH", "OPTIONS"],
     "AllowOrigins": [
       "https://portal.dev.mastererp.local",
+      "https://salascorreia.pt",
       "https://tienda-dev.tumandaito.com",
       "https://tienda-dev.uonify.com"
     ],

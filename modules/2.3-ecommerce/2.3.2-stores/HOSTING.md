@@ -33,6 +33,18 @@ aplicar `modules/2.3-ecommerce/2.3.2-stores/client-api-cors-dev.json`:
 python scripts/apply_client_api_cors.py --profile mastererp-admin
 ```
 
+## Dominio piloto de Salas Correia
+
+`salascorreia.pt` publica el mismo artefacto multi-tenant del storefront DEV y
+resuelve su tenant por hostname. Para este piloto, la zona pública de Route 53
+permanece en una cuenta AWS externa y el certificado y CloudFront permanecen en
+la cuenta MasterERP. La delegación, el alias DNS y la validación ACM se coordinan
+entre ambas cuentas; no se trasladan recursos ni se copian builds.
+
+Esta excepción corresponde únicamente a Salas Correia. Las altas futuras deben
+automatizar el plan de dominio, certificado, alias y verificación mediante un rol
+cross-account autorizado, con estado observable y reintentos idempotentes.
+
 ## Publicación
 
 Variables GitHub (repositorio **mastererp-platform**, rama `dev`):
