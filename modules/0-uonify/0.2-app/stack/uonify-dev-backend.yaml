@@ -516,6 +516,7 @@ Resources:
             Resource:
               - !Sub "arn:${AWS::Partition}:execute-api:us-west-1:${AWS::AccountId}:qx8nmypdhi/*/POST/v1/installations"
               - !Sub "arn:${AWS::Partition}:execute-api:us-west-1:${AWS::AccountId}:qx8nmypdhi/*/POST/v1/tenants"
+              - !Sub "arn:${AWS::Partition}:execute-api:us-west-1:${AWS::AccountId}:qx8nmypdhi/*/PUT/v1/tenants/*/owner"
               - !Sub "arn:${AWS::Partition}:execute-api:us-west-1:${AWS::AccountId}:qx8nmypdhi/*/GET/v1/installations/*"
               - !Sub "arn:${AWS::Partition}:execute-api:us-west-1:${AWS::AccountId}:qx8nmypdhi/*/POST/v1/installations/*/assessments"
               - !Sub "arn:${AWS::Partition}:execute-api:us-west-1:${AWS::AccountId}:qx8nmypdhi/*/POST/v1/assessments/*/decision"
