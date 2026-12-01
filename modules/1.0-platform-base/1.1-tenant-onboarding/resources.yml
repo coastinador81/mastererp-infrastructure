@@ -767,6 +767,27 @@
         }
       }
     },
+    "TenantCreatorFunctionPutOwnerPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "TenantCreatorFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/PUT/v1/tenants/*/owner",
+            {
+              "__ApiId__": {
+                "Ref": "AdminHttpApi"
+              },
+              "__Stage__": "*"
+            }
+          ]
+        }
+      }
+    },
     "TenantConfigManagerFunction": {
       "Type": "AWS::Lambda::Function",
       "Metadata": {
@@ -1625,6 +1646,29 @@
       "Properties": {
         "AuthorizationType": "AWS_IAM",
         "RouteKey": "POST /v1/tenants",
+        "ApiId": {
+          "Ref": "AdminHttpApi"
+        },
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "TenantCreatorFunctionPostTenantIntegration"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "TenantCreatorFunctionPutOwnerRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "AuthorizationType": "AWS_IAM",
+        "RouteKey": "PUT /v1/tenants/{id}/owner",
         "ApiId": {
           "Ref": "AdminHttpApi"
         },
