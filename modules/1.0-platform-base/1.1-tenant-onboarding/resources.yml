@@ -627,8 +627,12 @@
       },
       "Properties": {
         "Code": {
-          "S3Bucket": "aws-sam-cli-managed-default-samclisourcebucket-sxnqlc5ufsez",
-          "S3Key": "mastererp-dev-onboarding/f011d5204089951f5d514239e4ead9f2"
+          "S3Bucket": {
+            "Ref": "ReviewedArtifactBucket"
+          },
+          "S3Key": {
+            "Ref": "ReviewedArtifactKey"
+          }
         },
         "FunctionName": {
           "Fn::Sub": "mastererp-${Environment}-tenant-creator"

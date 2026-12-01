@@ -10,10 +10,12 @@ ROOT=Path(__file__).resolve().parents[1]
 STACK='mastererp-dev-onboarding'
 ALLOWED={'OnboardingSessionManagerFunction','OnboardingSessionManagerFunctionRole',
          'OnboardingProgressTrackerFunction','OnboardingProgressTrackerFunctionRole',
-         'OnboardingProvisionerFunction','OnboardingProvisionerFunctionRole'}
+         'OnboardingProvisionerFunction','OnboardingProvisionerFunctionRole',
+         'TenantCreatorFunction'}
 FUNCTIONS={'OnboardingSessionManagerFunction':'mastererp-dev-onboarding-session-manager',
            'OnboardingProgressTrackerFunction':'mastererp-dev-onboarding-progress-tracker',
-           'OnboardingProvisionerFunction':'mastererp-dev-onboarding-provisioner'}
+           'OnboardingProvisionerFunction':'mastererp-dev-onboarding-provisioner',
+           'TenantCreatorFunction':'mastererp-dev-tenant-creator'}
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
