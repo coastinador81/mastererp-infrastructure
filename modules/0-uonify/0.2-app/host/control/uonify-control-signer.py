@@ -18,6 +18,7 @@ SERVICE = 'execute-api'
 UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 ROUTES = tuple(re.compile(value) for value in (
     r'POST /v1/tenants', r'POST /v1/installations', rf'GET /v1/installations/{UUID}',
+    rf'PUT /v1/tenants/{UUID}/owner',
     rf'POST /v1/installations/{UUID}/assessments', rf'POST /v1/assessments/{UUID}/decision',
     rf'POST /v1/installations/{UUID}/plans', rf'POST /v1/deployment-plans/{UUID}/decision',
 ))

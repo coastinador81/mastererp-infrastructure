@@ -56,6 +56,25 @@ class SignerTests(TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn('x-mastererp-tenant-id', headers)
 
+    def test_owner_assignment_is_signed_with_tenant_context(self):
+        captured = {}
+        tenant_id = str(uuid4())
+        message = self.message(method='PUT', path=f'/v1/tenants/{tenant_id}/owner')
+        message['tenant_id'] = tenant_id
+        message['body'] = {'email': 'owner@example.com'}
+
+        def open_request(request, timeout):
+            captured['request'] = request
+            return Response()
+
+        with patch.object(signer, 'credentials', return_value=('ACCESS', 'secret', 'token')), \
+             patch.object(signer.urllib.request, 'urlopen', side_effect=open_request):
+            status, _ = signer.signed_request(message)
+        headers = {key.lower(): value for key, value in captured['request'].header_items()}
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['x-mastererp-tenant-id'], tenant_id)
+        self.assertEqual(captured['request'].method, 'PUT')
+
 
 if __name__ == '__main__':
     import unittest
