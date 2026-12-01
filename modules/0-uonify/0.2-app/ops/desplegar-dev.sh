@@ -1,22 +1,29 @@
 #!/usr/bin/env bash
-# Uonify DEV · desplegar la api desde el Mac del dueño, con su usuario IAM (D-DESPLIEGUE-DESDE-MAC-20261124, F1.8).
+# Uonify DEV · desplegar la api (o solo la conversación) desde el Mac del dueño, con su usuario IAM
+# (D-DESPLIEGUE-DESDE-MAC-20261124, F1.8).
 # Uso:  bash desplegar-dev.sh sha256:<digest> [--con-clips]   el digest del resumen del run de la CI (F1.5b);
 #       con --con-clips despliega también el clips-worker (Destino=api-y-clips, F1.9)
+#       bash desplegar-dev.sh --conv            solo la conversación: conversation-worker pasa al digest que ya corre
+#                                               la api (uonify-dev-desplegar-conv-v1), sin parar la api
 #       bash desplegar-dev.sh --foto            solo la foto del host, sin tocar nada
 # Pasos:
-#   1) pone en SSM los dos documentos de ssm/ si no están o cambiaron en git;
+#   1) pone en SSM los documentos de ssm/ que usa si no están o cambiaron en git;
 #   2) foto del host (uonify-dev-comprobar-v1, solo lectura): digests en marcha, compose, base y copias;
-#   3) la imagen nueva, bajada y nunca arrancada: FsManifiesto y HuellaImagen;
-#   4) uonify-dev-desplegar-v1 en Modo=ensayo (no toca servicios) y, si da ENSAYO_OK, en Modo=desplegar.
+#   3) la imagen nueva, bajada y nunca arrancada: FsManifiesto y HuellaImagen (con --conv no: es la de la api);
+#   4) uonify-dev-desplegar-v1 (con --conv, uonify-dev-desplegar-conv-v1) en Modo=ensayo (no toca servicios) y, si da
+#      ENSAYO_OK, en Modo=desplegar.
 # desplegar-v1 hace el volcado con la api parada, despliega por digest, comprueba la salud y vuelve atrás solo si
 # algo no arranca; nunca restaura la base. Destino=api (api, materials-worker y billing-worker) o, con --con-clips,
-# api-y-clips (además clips-worker, que tiene que estar en marcha y sin clips en curso).
+# api-y-clips (además clips-worker, que tiene que estar en marcha y sin clips en curso). desplegar-conv-v1 solo
+# cambia la línea CONV_DIGEST: para el worker con margen para el turno en curso, lo recrea, mira su latido y vuelve
+# atrás si falla.
 # Todo queda en ~/uonify-despliegues/<fecha>/ (sin secretos: los documentos nunca los imprimen). Sale con el código
-# de desplegar-v1: 0 bien, 3 paró sin cambios, 4 volvió atrás, 5 vuelta atrás fallida y 6 volvió atrás con la base
-# por delante; 1 si para antes de desplegar. Compatible con el bash 3.2 de macOS.
+# del documento de despliegue: 0 bien, 3 paró sin cambios, 4 volvió atrás, 5 vuelta atrás fallida y 6 volvió atrás
+# con la base por delante (o, con --conv, distinta); 1 si para antes de desplegar. Compatible con el bash 3.2 de macOS.
 set -euo pipefail
 export AWS_PAGER='' AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 readonly INSTANCIA=i-0c7e4e7041a7cfc7e CUENTA=277352717693 COMPROBAR=uonify-dev-comprobar-v1 DESPLEGAR=uonify-dev-desplegar-v1
+readonly DESPLEGAR_CONV=uonify-dev-desplegar-conv-v1
 AQUI=$(cd "$(dirname "$0")" && pwd)
 SALIDA="$HOME/uonify-despliegues/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$SALIDA"
@@ -25,13 +32,15 @@ di() { printf '%s\n' "$*"; }
 para() { di "PARADO: $*"; di "Detalle en $SALIDA"; exit 1; }
 
 case ${1:-} in
-  --foto) DIGEST=ninguno ;;
-  sha256:*) DIGEST=$1; [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || para "digest no válido: $DIGEST" ;;
-  *) di "Uso: bash desplegar-dev.sh sha256:<digest> [--con-clips]   (o --foto)"; exit 1 ;;
+  --foto) MODO=foto DIGEST=ninguno ;;
+  --conv) MODO=conv DIGEST=ninguno ;;
+  sha256:*) MODO=api DIGEST=$1; [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || para "digest no válido: $DIGEST" ;;
+  *) di "Uso: bash desplegar-dev.sh sha256:<digest> [--con-clips]   (o --conv, o --foto)"; exit 1 ;;
 esac
 case ${2:-} in
   '') DESTINO=api QUIENES='la api, materials-worker y billing-worker' ;;
-  --con-clips) DESTINO=api-y-clips QUIENES='la api, materials-worker, billing-worker y clips-worker' ;;
+  --con-clips) [[ $MODO != conv ]] || { di "--con-clips no va con --conv"; exit 1; }
+    DESTINO=api-y-clips QUIENES='la api, materials-worker, billing-worker y clips-worker' ;;
   *) di "Opción desconocida: $2 (solo --con-clips)"; exit 1 ;;
 esac
 
@@ -88,24 +97,62 @@ valor() {  # NOMBRE ELEMENTO CLAVE: de la línea «OK <elemento> … CLAVE=valor
 
 di "1/4 · Documentos de SSM"
 asegurar "$COMPROBAR" "$AQUI/ssm/$COMPROBAR.yml"
-[[ $DIGEST == ninguno ]] || asegurar "$DESPLEGAR" "$AQUI/ssm/$DESPLEGAR.yml"
+case $MODO in
+  api) asegurar "$DESPLEGAR" "$AQUI/ssm/$DESPLEGAR.yml" ;;
+  conv) asegurar "$DESPLEGAR_CONV" "$AQUI/ssm/$DESPLEGAR_CONV.yml" ;;
+esac
 
 di "2/4 · Foto del host (solo lectura, 1-3 min)"
 correr "$COMPROBAR" '{"Digest":["ninguno"],"Repo":["api"],"Parte":["0"]}' foto
 grep -E '^(FALLO|PARAR)' "$SALIDA/foto.txt" | sed 's/^/  aviso: /' || true
 API_ACTUAL=$(valor foto compose_env API_DIGEST)
 CLIPS_ACTUAL=$(valor foto compose_env CLIPS_DIGEST)
+CONV_ACTUAL=$(valor foto compose_env CONV_DIGEST)
 ENV_RESTO=$(valor foto compose_env EnvRestoSha)
 COMPOSE_SHA=$(valor foto ficheros ComposeSha)
 HUELLA_BASE=$(valor foto migraciones HuellaBase)
 di "  api en marcha: ${API_ACTUAL:-?} · base: $(valor foto migraciones filas) migraciones (última $(valor foto migraciones ultima))"
+di "  conversación en marcha: ${CONV_ACTUAL:-?}"
 edad=$(valor foto volcado nocturno_edad_s)
 [[ $edad =~ ^[0-9]+$ ]] && nocturna="hace $(( edad / 3600 )) h" || nocturna=${edad:-desconocida}
 di "  clips en curso: $(valor foto gasto running) · reservados: $(valor foto gasto reserved) · copia nocturna: $nocturna"
 di "  agente SSM: $(valor foto versiones agente_ssm) · almacén: $(valor foto versiones almacen) · killmode: $(valor foto agente killmode)"
-if [[ $DIGEST == ninguno ]]; then di "Foto hecha$([[ $ESTADO == Success ]] || echo ' con avisos (arriba)'). No se ha tocado nada."; exit 0; fi
+if [[ $MODO == foto ]]; then di "Foto hecha$([[ $ESTADO == Success ]] || echo ' con avisos (arriba)'). No se ha tocado nada."; exit 0; fi
 for v in API_ACTUAL CLIPS_ACTUAL; do [[ ${!v} =~ ^sha256:[0-9a-f]{64}$ ]] || para "la foto no trae $v"; done
 for v in ENV_RESTO COMPOSE_SHA HUELLA_BASE; do [[ ${!v} =~ ^[0-9a-f]{64}$ ]] || para "la foto no trae $v"; done
+
+if [[ $MODO == conv ]]; then  # sin la imagen del paso 3: es la de la api, que ya se comprobó al desplegarla
+  [[ $CONV_ACTUAL =~ ^sha256:[0-9a-f]{64}$ ]] || para "la foto no trae CONV_ACTUAL"
+  DIGEST=$API_ACTUAL
+  if [[ $CONV_ACTUAL == "$DIGEST" ]]; then
+    di "Nada que hacer: conversation-worker ya corre $DIGEST, el de la api."; exit 0
+  fi
+  di "3/4 · La conversación pasa al digest de la api: ${DIGEST:0:19}… (hoy ${CONV_ACTUAL:0:19}…)"
+  conv() {  # MODO (todos los valores ya validados: solo hex y sha256)
+    printf '{"Modo":["%s"],"Digest":["%s"],"ClipsDigestActual":["%s"],"ConvDigestActual":["%s"],' \
+      "$1" "$DIGEST" "$CLIPS_ACTUAL" "$CONV_ACTUAL"
+    printf '"ComposeSha":["%s"],"EnvRestoSha":["%s"]}' "$COMPOSE_SHA" "$ENV_RESTO"
+  }
+  di "4/4 · Ensayo (no toca servicios) y despliegue de la conversación (la api sigue en marcha)"
+  correr "$DESPLEGAR_CONV" "$(conv ensayo)" ensayo
+  sed 's/^/  /' "$SALIDA/ensayo.txt"
+  grep -q '^ENSAYO_OK' "$SALIDA/ensayo.txt" \
+    || para "el ensayo no salió bien ($ESTADO, código ${CODIGO:-?}); no se ha tocado nada"
+  correr "$DESPLEGAR_CONV" "$(conv desplegar)" despliegue
+  sed 's/^/  /' "$SALIDA/despliegue.txt"
+  case ${CODIGO:-} in
+    0) di "LISTO: conversation-worker corre $DIGEST, el mismo digest que la api."
+       grep -q '^RESULTADO=OK .*cortados=0 ' "$SALIDA/despliegue.txt" \
+         || di "  aviso: algún turno quedó a medias al parar el worker (cortados arriba); pásaselo al CEO." ;;
+    3) di "PARADO sin cambios: la conversación sigue como estaba. Avisa al CEO con la línea PARAR de arriba." ;;
+    4) di "VUELTA ATRÁS: el worker nuevo no quedó bien y volvió solo el anterior; la api no se tocó. Avisa al CEO." ;;
+    6) di "VUELTA ATRÁS, pero schema_migrations cambió: no restaures nada; avisa al CEO, que mira esquema." ;;
+    5) di "URGENTE: la vuelta atrás no terminó bien y el chat puede no responder. Avisa al CEO ya." ;;
+    *) di "Resultado no reconocido ($ESTADO, código ${CODIGO:-?}). Avisa al CEO." ;;
+  esac
+  di "Detalle en $SALIDA"
+  exit "${CODIGO:-1}"
+fi
 
 di "3/4 · Imagen nueva, sin arrancarla (2-5 min)"
 correr "$COMPROBAR" "{\"Digest\":[\"$DIGEST\"],\"Repo\":[\"api\"],\"Parte\":[\"0\"]}" imagen

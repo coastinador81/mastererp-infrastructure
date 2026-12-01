@@ -48,12 +48,12 @@ Resources:
   # ------------------------------------------------------------------ límite de permisos
   # Techo de todos los roles /uonify/ de la CI (uonify-dev-cfn solo los crea con él). Un límite
   # solo recorta: el Allow marca lo máximo, que es el bucket de artefactos de esta cuenta, ECR
-  # uonify-dev/api y /clips y, para uonify-dev-gha-montaje (F2), el motor, el cubo de medida, la
-  # función de pruebas, sus logs y la clave de KMS de Lambda, solo a través de Lambda; cada bucket,
-  # repo o función nueva de la CI lo añade el dueño aquí. Los otros roles no ganan nada: sus
-  # políticas no piden lo de F2. Los Deny explícitos valen también frente a políticas de recurso
-  # que nombren al rol, que una denegación implícita del límite no frena. Sin Description: en IAM
-  # es inmutable y cambiarla reemplaza la política.
+  # uonify-dev/api, /clips y /conv y, para uonify-dev-gha-montaje (F2), el motor, el cubo de medida,
+  # la función de pruebas, sus logs y la clave de KMS de Lambda, solo a través de Lambda; cada
+  # bucket, repo o función nueva de la CI lo añade el dueño aquí. Los otros roles no ganan nada: sus
+  # políticas no piden lo de F2 ni conv. Los Deny explícitos valen también frente a políticas de
+  # recurso que nombren al rol, que una denegación implícita del límite no frena. Sin Description:
+  # en IAM es inmutable y cambiarla reemplaza la política.
   LimiteCi:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -72,12 +72,16 @@ Resources:
             Condition:
               StringEquals:
                 s3:ResourceAccount: !Ref "AWS::AccountId"
-          - Sid: MaximoEcrApiYClips
+          # conv (paso del vídeo por texto, 28-11-2026): la CI sube a conv el mismo manifiesto que a
+          # api y clips; el host solo lo despliega con uonify-dev-desplegar-conv-v1, que exige que
+          # ese digest sea el que ya corre la api.
+          - Sid: MaximoEcrApiClipsYConv
             Effect: Allow
             Action: "ecr:*"
             Resource:
               - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/uonify-dev/api"
               - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/uonify-dev/clips"
+              - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/uonify-dev/conv"
           - Sid: TokenEcr
             Effect: Allow
             Action: ecr:GetAuthorizationToken

@@ -1,0 +1,362 @@
+# Uonify DEV · uonify-dev-desplegar-conv-v1: Command, schema 2.2, como root en la EC2 de DEV (i-0c7e4e7041a7cfc7e,
+# eu-west-1, cuenta 277352717693). Lo pone en SSM y lo lanza el dueño desde su Mac con ops/desplegar-dev.sh --conv
+# (D-DESPLIEGUE-DESDE-MAC-20261124): primero Modo=ensayo y, con ENSAYO_OK, Modo=desplegar. Solo cambia la
+# conversación: conversation-worker pasa al digest que ya corre la api. Los 5 parámetros que no son Modo salen de la
+# foto de uonify-dev-comprobar-v1; Modo no cambia ninguno. No para la api ni hace volcado: no tiene franja de copias.
+# Digest = API_DIGEST en marcha y sana es obligatorio, no cómodo: el worker aplica las migraciones al arrancar
+# (run_conversation_worker.py:27, database.py:14-27) y con otro digest las aplicaría sin el volcado previo de
+# uonify-dev-desplegar-v1. Con el de la api son los mismos bytes, y la api ya las aplicó antes de quedar sana
+# (main.py:70-71, lifespan); aun así, se comprueba que schema_migrations no cambia.
+# Parada con margen para el turno en curso: SIGTERM con T_TURNO s (docker stop -t, no los 30 s de compose.yaml); con
+# él, el worker acaba ese turno y no toma otro (run_conversation_worker.py:36-58). El margen no cubre todos los turnos
+# (ver Plazos): el que pase de T_TURNO s muere con SIGKILL. Sin puerta previa de «running»: el worker toma trabajo
+# cada segundo y una puerta así no lo frena. Sin puerta de uony_written_followups: los seguimientos escritos corren
+# en la api (uony_followups.py:205), que esto no toca. Tras la parada, «cortados» cuenta los turnos que quedaron en
+# 'running': el que ya llamó a Google no se repite ('unknown' o, si es ADK escrito, 'error'); el que no, puede volver
+# a la cola (uony_queue_lifecycle.py:42-53). Latido: la fila del worker en uony_conversation_workers
+# (uony_queue_health.py), viva si su latido tiene menos de 30 s.
+# Salida: solo «OK <paso>», «PARAR:<CÓDIGO>», ENSAYO_OK, RESULTADO=OK, VUELTA_ATRAS_OK,
+# VUELTA_ATRAS_OK_ESQUEMA_NUEVO o VUELTA_ATRAS_FALLIDA, con datos que no vienen de la imagen; lo demás, al
+# diagnóstico /var/lib/uonify-despliegue/conv-<sello>.diag (0600). Código de salida: 0 OK o ENSAYO_OK; 2 parámetros;
+# 3 PARAR sin cambios; 4 VUELTA_ATRAS_OK; 5 VUELTA_ATRAS_FALLIDA (el chat puede quedar sin worker: avisa al CEO ya);
+# 6 VUELTA_ATRAS_OK_ESQUEMA_NUEVO: el worker anterior volvió, pero schema_migrations cambió y decide el dueño. Se
+# leen por código o por palabra exacta, nunca por prefijo.
+# No puede: ejecutar órdenes arbitrarias; tocar otra línea de compose.env que CONV_DIGEST, compose.yaml, nginx,
+# /run/uonify, parámetros de SSM ni secretos; bajar nada que no sea uonify-dev/conv de esta cuenta por digest; parar,
+# arrancar o recrear otro servicio que conversation-worker; hacer, restaurar o borrar volcados o snapshots;
+# saltarse la foto previa; imprimir texto de la imagen.
+schemaVersion: '2.2'
+description: >-
+  Uonify DEV: conversation-worker al digest que ya corre la api, con foto previa, parada con margen para el turno en
+  curso, latido y vuelta atrás. Modo=ensayo para antes de tocar servicios o /etc/uonify.
+parameters:
+  Modo: {type: String, interpolationType: ENV_VAR, allowedPattern: '^(ensayo|desplegar)$',
+    description: 'ensayo (pasos 1-3, sin tocar servicios ni /etc/uonify) o desplegar. No cambia otro parámetro.'}
+  Digest: {type: String, interpolationType: ENV_VAR, allowedPattern: '^sha256:[0-9a-f]{64}$',
+    description: 'API_DIGEST de la foto: el de la api, materials-worker y billing-worker; también en uonify-dev/conv.'}
+  ClipsDigestActual: {type: String, interpolationType: ENV_VAR, allowedPattern: '^sha256:[0-9a-f]{64}$',
+    description: 'CLIPS_DIGEST de hoy; no cambia. De la foto del host.'}
+  ConvDigestActual: {type: String, interpolationType: ENV_VAR, allowedPattern: '^sha256:[0-9a-f]{64}$',
+    description: 'CONV_DIGEST de hoy: el de conversation-worker y el de la vuelta atrás. De la foto del host.'}
+  ComposeSha: {type: String, interpolationType: ENV_VAR, allowedPattern: '^[0-9a-f]{64}$',
+    description: 'sha256 de /opt/uonify/runtime/compose.yaml. De la foto del host.'}
+  EnvRestoSha: {type: String, interpolationType: ENV_VAR, allowedPattern: '^[0-9a-f]{64}$',
+    description: 'sha256 de compose.env sin API_DIGEST ni CLIPS_DIGEST (cada una con su LF). De la foto del host.'}
+mainSteps:
+  - action: aws:runShellScript
+    name: desplegarConv
+    precondition:
+      StringEquals: [platformType, Linux]
+    inputs:
+      timeoutSeconds: '1800'
+      runCommand:
+        - |
+          #!/bin/bash -p
+          set +x
+          # -p: sin BASH_ENV, SHELLOPTS ni funciones del entorno. Sin bash (shebang ignorado, SUPUESTO H1.6), para.
+          [ -n "${BASH_VERSION:-}" ] || { echo 'PARAR:SIN_BASH'; exit 3; }
+          set -euo pipefail
+          umask 077
+          cd /
+          export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8
+          readonly REG=277352717693.dkr.ecr.eu-west-1.amazonaws.com COMPOSE_YAML=/opt/uonify/runtime/compose.yaml
+          readonly COMPOSE_ENV=/etc/uonify/compose.env ESTADO=/var/lib/uonify-despliegue SERVICIO=conversation-worker
+          readonly URL=https://origin-dev.uonify.com/api/health RESUELVE=origin-dev.uonify.com:443:127.0.0.1
+          readonly R_DIGEST='^sha256:[0-9a-f]{64}$' R_HEX='^[0-9a-f]{64}$'
+          # Plazos (s): todo antes de T_LIMITE (1800 mata sin trampas, H12.3); la parada empieza antes de T_CAMBIO.
+          # T_TURNO: margen de la parada. ADK escrito: 60 s para sus llamadas a Gemini (uony_call_policy.py:39).
+          # Clásico y encargos de voz, sin plazo total: hasta 3 llamadas con 60 s de espera cada una, más herramientas
+          # (uony_provider.py:245 y :259, uony_adk_agent.py:286 y :312): el que pase de T_TURNO se corta y sale en
+          # «cortados». T_ARRANQUE: 1.er latido.
+          readonly T_LIMITE=1740 T_CAMBIO=660 T_TURNO=180 T_ARRANQUE=120 T_OBSERVA=60
+          # Entorno limpio: nada del agente (DOCKER_HOST, COMPOSE_*, CONV_DIGEST…) manda sobre docker ni compose.env.
+          DOCKER=(env -i PATH="$PATH" HOME=/root DOCKER_CONFIG=/root/.docker LC_ALL=C.UTF-8 docker)
+          COMPOSE=("${DOCKER[@]}" compose -f "$COMPOSE_YAML")
+          SELLO=$(date -u +%Y%m%dT%H%M%SZ)
+          DIAG=$ESTADO/conv-$SELLO.diag FASE=previa TERMINADO=0 TMP="" NUEVO="" FINAL="" CORTADOS=desconocido T_UP=0
+          # Salida de SSM (fd 3): solo decir(), con datos que no salen de la imagen; lo demás, al diagnóstico.
+          install -d -m 0700 -o root -g root "$ESTADO" && : >>"$DIAG" || { echo 'PARAR:SIN_DIAGNOSTICO'; exit 3; }
+          exec 3>&1 1>>"$DIAG" 2>&1
+          decir() { printf '%s\n' "$*" >&3 2>/dev/null || true; printf '%s %s\n' "$(date -u +%T)" "$*" >&2; }
+          terminar() { TERMINADO=1; [[ -z $TMP ]] || rm -rf "$TMP"; exit "$1"; }
+          parar() {  # CÓDIGO [datos]: palabra fija y datos propios; con el worker ya parado, la vuelta atrás
+            set +e
+            local codigo=$1
+            shift
+            case $FASE in
+              cambiando) decir "PARAR:$codigo${*:+ $*}"; vuelta_atras ;;
+              volviendo) decir "VUELTA_ATRAS_FALLIDA motivo=$codigo copia=$ESTADO/$SELLO.compose.env"; terminar 5 ;;
+              hecho) decir "$FINAL podadas=incompleta"; terminar 0 ;;
+              *) decir "PARAR:$codigo${*:+ $*}"; terminar 3 ;;
+            esac
+          }
+          trap '[[ $TERMINADO == 1 ]] || parar INESPERADO' EXIT
+          trap 'exit 143' TERM HUP INT; trap '' PIPE   # tubería de SSM rota (agente reiniciado, H1.2): decir() calla
+          palabra() { [[ $1 =~ ^[A-Z_]{3,40}$ ]] && printf '%s' "$1" || printf AYUDA; }
+          # Parámetros: SSM_<nombre> (ENV_VAR; sin ellos, para: SUPUESTO H1.3), revalidados con su allowedPattern.
+          param() {  # NOMBRE PATRÓN
+            local n="SSM_$1"
+            [[ -n ${!n+x} ]] || { decir "PARAR:FALTA_PARAMETRO nombre=$1"; terminar 2; }
+            [[ ${!n} =~ $2 ]] || { decir "PARAR:PARAMETRO_INVALIDO nombre=$1"; terminar 2; }
+            printf -v "$1" '%s' "${!n}"; readonly "$1"
+          }
+          param Modo '^(ensayo|desplegar)$'; param Digest "$R_DIGEST"; param ClipsDigestActual "$R_DIGEST"
+          param ConvDigestActual "$R_DIGEST"; param ComposeSha "$R_HEX"; param EnvRestoSha "$R_HEX"
+          decir "OK parametros modo=$Modo diag=$DIAG"
+          # Un despliegue o una foto a la vez: el cerrojo de desplegar-v1 y comprobar-v1, en /run (root 0755).
+          exec 9>/run/uonify-despliegue.lock
+          flock -n 9 || parar OCUPADO
+          TMP=$(mktemp -d /tmp/uonify-desplegar-conv.XXXXXX)
+          cat >"$TMP/ayuda.py" <<'FIN_AYUDA'
+          # Ayudante de uonify-dev-desplegar-conv-v1: solo la biblioteca estándar del python3 del host; nada de la
+          # imagen.
+          # Si algo no cuadra imprime una palabra fija y sale con 1; el detalle va a stderr (el diagnóstico del host).
+          import hashlib, json, os, re, stat, sys
+          LIMPIO = re.compile(r'[A-Za-z0-9:._/@+-]{1,300}')
+          def fallo(codigo, detalle=''):
+              print(codigo, detalle, file=sys.stderr)
+              print(codigo)
+              sys.exit(1)
+          def env(ruta, api, clips, conv, resto, destino='', conv_n=''):
+              """compose.env (H2.3): root 0600, LF, sin CR, una API_DIGEST=api, una CLIPS_DIGEST=clips y una
+              CONV_DIGEST=conv, y sin las dos primeras, sha256 resto (la fórmula de EnvRestoSha; «-»: no se
+              mira). Con destino escribe ahí (nuevo, 0600) la copia con CONV_DIGEST=conv_n en su sitio. Imprime
+              el sha256 leído y el de las líneas que no son de digest, que no puede cambiar."""
+              info = os.lstat(ruta)
+              if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+                  fallo('ENV_PERMISOS')
+              datos = open(ruta, 'rb').read()
+              if not datos.endswith(b'\n') or b'\r' in datos:
+                  fallo('ENV_FORMATO')
+              lineas = datos.split(b'\n')[:-1]
+              propias = [b'API_DIGEST=' + api.encode(), b'CLIPS_DIGEST=' + clips.encode(),
+                         b'CONV_DIGEST=' + conv.encode()]
+              define = re.compile(rb'\s*(export\s+)?(API|CLIPS|CONV)_DIGEST\s*=')
+              if sorted(linea for linea in lineas if define.match(linea)) != sorted(propias):
+                  fallo('ENV_DIGEST_ACTUAL')
+              sin = lambda quitar: hashlib.sha256(b''.join(l + b'\n' for l in lineas if l not in quitar)).hexdigest()
+              if resto != '-' and sin(propias[:2]) != resto:
+                  fallo('ENV_RESTO')
+              if destino:
+                  nueva = b'CONV_DIGEST=' + conv_n.encode()
+                  with os.fdopen(os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as copia:
+                      copia.write(b''.join((nueva if l == propias[2] else l) + b'\n' for l in lineas))
+                      copia.flush()
+                      os.fsync(copia.fileno())
+              print(hashlib.sha256(datos).hexdigest(), sin(propias))
+          def servicios():
+              """docker inspect -> «servicio n estado salud reinicios imagen config inicio id salida» («raro»)."""
+              filas = dict()
+              for c in json.load(sys.stdin):
+                  conf, est = c.get('Config') or dict(), c.get('State') or dict()
+                  etiquetas = conf.get('Labels') or dict()
+                  if etiquetas.get('com.docker.compose.project') != 'uonify-dev':
+                      continue
+                  valores = [etiquetas.get('com.docker.compose.service'), est.get('Status'),
+                             (est.get('Health') or dict()).get('Status', 'ninguna'), c.get('RestartCount'),
+                             c.get('Image'), conf.get('Image'), est.get('StartedAt'), c.get('Id'), est.get('ExitCode')]
+                  valores = [str(v) if LIMPIO.fullmatch(str(v)) else 'raro' for v in valores]
+                  filas.setdefault(valores[0], []).append(valores[1:])
+              for servicio, lista in sorted(filas.items()):
+                  print(servicio, len(lista), *lista[0])
+          def imagen_id():
+              datos = json.load(sys.stdin)
+              ident = str(datos[0].get('Id')) if len(datos) == 1 else ''
+              print(ident if re.fullmatch(r'sha256:[0-9a-f]{64}', ident) else 'raro')
+          def disco(*rutas):
+              print(min(os.statvfs(ruta).f_bavail * os.statvfs(ruta).f_frsize for ruta in rutas) // 2 ** 30)
+          if __name__ == '__main__':
+              dict(env=env, servicios=servicios, id=imagen_id, disco=disco)[sys.argv[1]](*sys.argv[2:])
+          FIN_AYUDA
+          AYUDA=$TMP/ayuda.py
+          # SQL fijas, sin nada interpolado: migraciones (H6.5) y cola: turnos en 'running', workers vivos (latido de
+          # menos de 30 s, uony_queue_monitoring.py:15) y edad en s del más nuevo (-1 si no hay ninguno).
+          cat >"$TMP/migraciones.sql" <<'FIN_SQL'
+          SELECT checksum || '  ' || name FROM schema_migrations ORDER BY name COLLATE "C";
+          FIN_SQL
+          cat >"$TMP/cola.sql" <<'FIN_SQL'
+          SELECT (SELECT count(*) FROM uony_conversation_jobs WHERE status = 'running')
+            || ' ' || count(*) || ' ' || coalesce(floor(extract(epoch FROM now() - max(started_at)))::bigint, -1)
+            FROM uony_conversation_workers WHERE status <> 'stopped' AND heartbeat_at > now() - interval '30 seconds';
+          FIN_SQL
+          sha() { sha256sum "$1" | cut -d' ' -f1; }
+          listar() {  # contenedores de uonify-dev, en cualquier estado -> $TMP/servicios (por etiquetas, H2.5)
+            local -a ids
+            local forma='^[0-9a-f]{64}( [0-9a-f]{64})*$' filtro=label=com.docker.compose.project=uonify-dev
+            read -r -a ids <<<"$(timeout 30 "${DOCKER[@]}" ps -aq --no-trunc --filter "$filtro" | tr '\n' ' ')"
+            [[ ${ids[*]:-} =~ $forma ]] && timeout 30 "${DOCKER[@]}" inspect "${ids[@]}" >"$TMP/inspect.json" \
+              && python3 -I "$AYUDA" servicios <"$TMP/inspect.json" >"$TMP/servicios"
+          }
+          fila() {  # SERVICIO -> «n estado salud reinicios imagen config inicio id salida»; «0» si no hay
+            awk -v s="$1" '$1 == s { $1 = ""; print substr($0, 2); f = 1 } END { if (!f) print 0 }' "$TMP/servicios"
+          }
+          campo() { fila "$1" | cut -d' ' -f"$2"; }
+          en_marcha() {  # SERVICIO DIGEST REPO: un solo contenedor, en marcha, con ese Id de imagen y esa referencia
+            local n est sal rei img conf resto
+            read -r n est sal rei img conf resto <<<"$(fila "$1")"
+            [[ $n == 1 && $est == running && $img == "$2" && $conf == "$REG/uonify-dev/$3@$2" ]]
+          }
+          intactos() {  # n, estado, imagen, StartedAt e Id de todos los servicios menos conversation-worker
+            awk -v s="$SERVICIO" '$1 != s { printf "%s=%s,%s,%s,%s,%s;", $1, $2, $3, $6, $8, $9 }' "$TMP/servicios"
+          }
+          http() {  # [cabecera]: código de /api/health por el nginx del host (receta de compose.yaml:49-59). El
+            # valor de X-Origin-Verify va de read y printf (internas de bash) a curl por la entrada, nunca a un
+            # argumento.
+            local c=000 v=""
+            if [[ ${1:-} != cabecera ]]; then
+              c=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$RESUELVE" "$URL") || c=000
+            elif IFS= read -r v </run/uonify-edge/origin-verify || [[ -n $v ]]; then
+              c=$(printf 'X-Origin-Verify: %s\n' "$v" | curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -H @- \
+                --resolve "$RESUELVE" "$URL") || c=000
+            fi
+            [[ $c =~ ^[0-9]{3}$ ]] && echo "$c" || echo 000
+          }
+          sql() {  # SQL fija por la entrada; sesión de solo lectura por el socket del contenedor db (H5.3 y H5.4)
+            local opciones='-c default_transaction_read_only=on -c statement_timeout=15000'
+            timeout 60 "${DOCKER[@]}" exec -i -e "PGOPTIONS=$opciones" "$DB_ID" \
+              psql -X -q -v ON_ERROR_STOP=1 -At -U uonify -d uonify -f -
+          }
+          nuevo_env() {  # FICHERO: compose.env con CONV_DIGEST=Digest y lo demás como el de la foto (ENV_FIJO)
+            local r
+            r=$(python3 -I "$AYUDA" env "$1" "$Digest" "$ClipsDigestActual" "$Digest" -) && [[ ${r#* } == "$ENV_FIJO" ]]
+          }
+          esperar_latido() {  # DIGEST: conversation-worker con DIGEST, sin reinicios y con latido nacido tras T_UP
+            local n est sal rei img conf resto r hasta=$(( T_UP + T_ARRANQUE ))
+            (( hasta <= T_LIMITE - 75 )) || hasta=$(( T_LIMITE - 75 ))
+            while (( SECONDS < hasta )); do
+              sleep 3
+              listar && read -r n est sal rei img conf resto <<<"$(fila "$SERVICIO")" || continue
+              [[ $n == 1 && $rei == 0 && $img == "$1" && $conf == "$REG/uonify-dev/conv@$1" ]] || return 1
+              [[ $est == running || $est == created ]] || return 1
+              [[ $est == running ]] && r=$(sql <"$TMP/cola.sql") && [[ $r =~ ^[0-9]+\ 1\ ([0-9]+)$ ]] \
+                && (( BASH_REMATCH[1] <= SECONDS - T_UP + 1 )) && return 0
+            done
+            return 1
+          }
+          # Vuelta atrás: el worker anterior, con margen para el turno del nuevo (T_TURNO s como mucho, menos si queda
+          # poco plazo); compose.env de la copia (por su sha256).
+          vuelta_atras() {  # nunca toca otro servicio ni la base: dice si schema_migrations sigue igual
+            set +e
+            local ok=1 t tmp=/etc/uonify/.compose.env.$SELLO.atras esquema=ilegible e
+            FASE=volviendo
+            [[ -z $NUEVO ]] || rm -f "$NUEVO"
+            if listar && [[ $(campo "$SERVICIO" 2) == running ]]; then   # el worker nuevo, si llegó a arrancar
+              t=$(( T_LIMITE - SECONDS - 330 )); (( t <= T_TURNO )) || t=$T_TURNO; (( t >= 10 )) || t=10
+              timeout $(( t + 30 )) "${DOCKER[@]}" stop -t "$t" "$(campo "$SERVICIO" 8)" || ok=0
+            fi
+            rm -f "$tmp"
+            (( ok )) && install -m 0600 -o root -g root "$ESTADO/$SELLO.compose.env" "$tmp" \
+              && mv -f "$tmp" "$COMPOSE_ENV" && [[ $(sha "$COMPOSE_ENV") == "$ENV_SHA" ]] && T_UP=$SECONDS \
+              && timeout 90 "${COMPOSE[@]}" --env-file "$COMPOSE_ENV" up -d --no-deps --force-recreate --pull never \
+                "$SERVICIO" && esperar_latido "$ConvDigestActual" || ok=0
+            sql <"$TMP/migraciones.sql" >"$TMP/filas_tras" && esquema=distinto \
+              && [[ $(sha "$TMP/filas_tras") == "$HUELLA" ]] && esquema=igual
+            e="conv=$ConvDigestActual esquema=$esquema cortados=$CORTADOS"
+            if (( ok )); then
+              [[ $esquema == distinto ]] && { decir "VUELTA_ATRAS_OK_ESQUEMA_NUEVO $e"; terminar 6; }
+              decir "VUELTA_ATRAS_OK $e"; terminar 4
+            fi
+            decir "VUELTA_ATRAS_FALLIDA copia=$ESTADO/$SELLO.compose.env $e"
+            terminar 5
+          }
+          # ---- 1) Foto previa, sin cambios: compose, compose.env exacto, api sana con Digest, 403/200, disco y base.
+          [[ $Digest != "$ConvDigestActual" ]] || parar MISMO_DIGEST
+          [[ $(sha "$COMPOSE_YAML") == "$ComposeSha" ]] || parar COMPOSE_YAML
+          R=$(python3 -I "$AYUDA" env "$COMPOSE_ENV" "$Digest" "$ClipsDigestActual" "$ConvDigestActual" \
+            "$EnvRestoSha") || parar "$(palabra "$R")"
+          read -r ENV_SHA ENV_FIJO <<<"$R"
+          listar || parar DOCKER
+          for s in api materials-worker billing-worker; do
+            en_marcha "$s" "$Digest" api || parar SERVICIO_PREVIO "servicio=$s"
+          done
+          [[ $(campo api 3) == healthy ]] || parar API_NO_SANA
+          en_marcha "$SERVICIO" "$ConvDigestActual" conv || parar CONV_PREVIO
+          CLIPS=parado
+          if [[ $(campo clips-worker 2) == running ]]; then
+            en_marcha clips-worker "$ClipsDigestActual" clips || parar SERVICIO_PREVIO servicio=clips-worker
+            CLIPS=en_marcha
+          fi
+          CONV_ID=$(campo "$SERVICIO" 8) DB_ID=$(campo db 8)
+          [[ $(campo db 1)/$(campo db 2) == 1/running && $DB_ID =~ $R_HEX && $CONV_ID =~ $R_HEX ]] || parar DB
+          [[ $(campo nginx 1)/$(campo nginx 2)/$(campo nginx 3) == 1/running/healthy ]] || parar NGINX_NO_SANO
+          [[ $(http) == 403 ]] || parar SIN_403
+          [[ $(http cabecera) == 200 ]] || parar SIN_200
+          LIBRE=$(python3 -I "$AYUDA" disco /var/lib/docker /var/lib/containerd) || parar DISCO   # disco raíz (H13.2)
+          (( LIBRE >= 4 )) || parar DISCO_LLENO "libre_gib=$LIBRE"
+          sql <"$TMP/migraciones.sql" >"$TMP/filas_base" || parar BASE_ILEGIBLE
+          HUELLA=$(sha "$TMP/filas_base")
+          R=$(sql <"$TMP/cola.sql") && [[ $R =~ ^([0-9]+)\ ([0-9]+)\ -?[0-9]+$ ]] || parar BASE_ILEGIBLE
+          INTACTOS_ANTES=$(intactos) COLA="en_curso=${BASH_REMATCH[1]} latidos=${BASH_REMATCH[2]}"
+          decir "OK foto_previa clips_worker=$CLIPS libre_gib=$LIBRE filas_base=$(wc -l <"$TMP/filas_base") $COLA"
+          # ---- 2) Pull por digest de uonify-dev/conv de esta cuenta e Id = Digest: el mismo manifiesto que la api.
+          timeout 420 "${DOCKER[@]}" pull "$REG/uonify-dev/conv@$Digest" || parar PULL "repo=conv"
+          timeout 30 "${DOCKER[@]}" image inspect "$REG/uonify-dev/conv@$Digest" >"$TMP/imagen.json" || parar INSPECT
+          ID=$(python3 -I "$AYUDA" id <"$TMP/imagen.json") || parar INSPECT
+          [[ $ID == "$Digest" ]] || parar ID_DISTINTO
+          decir "OK imagen_id"
+          # ---- 3) compose.env resultante en un temporal (solo cambia CONV_DIGEST) y docker compose config -q.
+          R=$(python3 -I "$AYUDA" env "$COMPOSE_ENV" "$Digest" "$ClipsDigestActual" "$ConvDigestActual" "$EnvRestoSha" \
+            "$TMP/compose.env" "$Digest") || parar "$(palabra "$R")"
+          nuevo_env "$TMP/compose.env" || parar ENV_NUEVO
+          timeout 60 "${COMPOSE[@]}" --env-file "$TMP/compose.env" --profile armed config -q || parar COMPOSE_CONFIG
+          decir "OK compose_config"
+          if [[ $Modo == ensayo ]]; then
+            decir "ENSAYO_OK digest=$Digest conv_anterior=$ConvDigestActual"
+            terminar 0
+          fi
+          # ---- 4) Copia de compose.env y parada con margen: SIGTERM y, si no sale en T_TURNO s, SIGKILL (cortados).
+          listar || parar DOCKER
+          [[ $(intactos) == "$INTACTOS_ANTES" ]] || parar INTACTO_INESTABLE   # sin reinicios desde el paso 1
+          en_marcha "$SERVICIO" "$ConvDigestActual" conv && [[ $(campo "$SERVICIO" 8) == "$CONV_ID" ]] \
+            || parar CONV_PREVIO
+          (( SECONDS <= T_CAMBIO )) || parar SIN_TIEMPO "segundos=$SECONDS"
+          install -m 0600 -o root -g root "$COMPOSE_ENV" "$ESTADO/$SELLO.compose.env"
+          [[ $(sha "$ESTADO/$SELLO.compose.env") == "$ENV_SHA" ]] || parar ENV_CAMBIADO
+          FASE=cambiando T_PARADA=$SECONDS
+          timeout $(( T_TURNO + 30 )) "${DOCKER[@]}" stop -t "$T_TURNO" "$CONV_ID" || parar CONV_NO_PARA
+          listar && [[ $(campo "$SERVICIO" 2) == exited ]] || parar CONV_NO_PARA
+          R=$(sql <"$TMP/cola.sql") && [[ $R =~ ^([0-9]+)\ [0-9]+\ -?[0-9]+$ ]] || parar BASE_ILEGIBLE
+          CORTADOS=${BASH_REMATCH[1]}
+          decir "OK conv_parado salida=$(campo "$SERVICIO" 9) segundos=$(( SECONDS - T_PARADA )) cortados=$CORTADOS"
+          # ---- 5) compose.env nuevo, atómico (temporal en /etc/uonify y mv); la copia anterior queda en el host.
+          NUEVO=/etc/uonify/.compose.env.$SELLO
+          R=$(python3 -I "$AYUDA" env "$COMPOSE_ENV" "$Digest" "$ClipsDigestActual" "$ConvDigestActual" "$EnvRestoSha" \
+            "$NUEVO" "$Digest") || parar "$(palabra "$R")"
+          mv -f "$NUEVO" "$COMPOSE_ENV"
+          nuevo_env "$COMPOSE_ENV" || parar ENV_NUEVO
+          decir "OK compose_env_nuevo"
+          # ---- 6) up -d --no-deps solo de conversation-worker (--force-recreate: RestartCount 0) y su latido nuevo.
+          T_UP=$SECONDS
+          timeout 90 "${COMPOSE[@]}" --env-file "$COMPOSE_ENV" up -d --no-deps --force-recreate --pull never \
+            "$SERVICIO" || parar UP
+          esperar_latido "$Digest" || parar SIN_LATIDO
+          SIN_CONV=$(( SECONDS - T_PARADA ))
+          decir "OK conv_recreado segundos_sin_conv=$SIN_CONV"
+          # ---- 7) Observación: worker con Digest, sin reinicios y con latido; api sana, 403/200, intactos y base.
+          FIN=$(( SECONDS + T_OBSERVA ))
+          while (( SECONDS < FIN )); do
+            sleep 10
+            listar || parar DOCKER
+            en_marcha "$SERVICIO" "$Digest" conv && [[ $(campo "$SERVICIO" 4) == 0 ]] || parar SERVICIO_NUEVO
+            [[ $(campo api 3) == healthy ]] || parar API_NO_SANA
+            [[ $(intactos) == "$INTACTOS_ANTES" ]] || parar INTACTOS_CAMBIADOS
+            [[ $(http) == 403 ]] || parar SIN_403
+            [[ $(http cabecera) == 200 ]] || parar SIN_200
+            R=$(sql <"$TMP/cola.sql") && [[ $R =~ ^[0-9]+\ 1\ [0-9]+$ ]] || parar SIN_LATIDO
+          done
+          sql <"$TMP/migraciones.sql" >"$TMP/filas_tras" || parar BASE_ILEGIBLE
+          [[ $(sha "$TMP/filas_tras") == "$HUELLA" ]] || parar ESQUEMA_CAMBIADO
+          decir "OK observacion segundos=$T_OBSERVA"
+          # ---- 8) Poda de uonify-dev/conv: quedan la nueva y la anterior; rmi sin -f respeta las que usa alguien.
+          FINAL="RESULTADO=OK digest=$Digest conv_anterior=$ConvDigestActual cortados=$CORTADOS"
+          FINAL="$FINAL segundos_sin_conv=$SIN_CONV"
+          set +e; FASE=hecho PODADAS=0
+          read -r -a IDS <<<"$(timeout 30 "${DOCKER[@]}" images -q --no-trunc "$REG/uonify-dev/conv" | sort -u \
+            | tr '\n' ' ')"
+          for id in "${IDS[@]}"; do  # dentro del plazo global: lo que quede, la próxima poda
+            case " $Digest $ConvDigestActual " in *" $id "*) continue ;; esac
+            [[ $id =~ $R_DIGEST ]] && (( SECONDS < T_LIMITE - 90 )) \
+              && timeout 60 "${DOCKER[@]}" rmi "$REG/uonify-dev/conv@$id" && PODADAS=$(( PODADAS + 1 ))
+          done
+          decir "$FINAL podadas=$PODADAS"
+          terminar 0
