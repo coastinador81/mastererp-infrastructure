@@ -101,11 +101,6 @@
         "Ref": "AdminHttpApi"
       }
     },
-    "DbMigratorFunctionName": {
-      "Value": {
-        "Ref": "DbMigratorFunction"
-      }
-    },
     "OnboardingProvisionerFunctionName": {
       "Value": {
         "Ref": "OnboardingProvisionerFunction"
@@ -158,129 +153,6 @@
         "SamResourceId": "SsmAdminApiId"
       }
     },
-    "DbMigratorFunction": {
-      "Type": "AWS::Lambda::Function",
-      "Metadata": {
-        "SamResourceId": "DbMigratorFunction"
-      },
-      "Properties": {
-        "Code": {
-          "S3Bucket": "aws-sam-cli-managed-default-samclisourcebucket-sxnqlc5ufsez",
-          "S3Key": "mastererp-dev-onboarding/70f040437eee3c1075eca8c940587d57"
-        },
-        "FunctionName": {
-          "Fn::Sub": "mastererp-${Environment}-db-migrator"
-        },
-        "Handler": "handler.lambda_handler",
-        "MemorySize": 512,
-        "Role": {
-          "Fn::GetAtt": [
-            "DbMigratorFunctionRole",
-            "Arn"
-          ]
-        },
-        "Runtime": "python3.12",
-        "Timeout": 30,
-        "VpcConfig": {
-          "Fn::If": [
-            "UseLambdaVpc",
-            {
-              "SubnetIds": {
-                "Ref": "VpcSubnetIds"
-              },
-              "SecurityGroupIds": {
-                "Ref": "LambdaSecurityGroupIds"
-              }
-            },
-            {
-              "Ref": "AWS::NoValue"
-            }
-          ]
-        },
-        "Environment": {
-          "Variables": {
-            "ENVIRONMENT": {
-              "Ref": "Environment"
-            },
-            "DATABASE_HOST": {
-              "Ref": "DatabaseHost"
-            },
-            "DATABASE_NAME": {
-              "Ref": "DatabaseName"
-            },
-            "DATABASE_SECRET_ARN": {
-              "Ref": "DatabaseSecretArn"
-            },
-            "DATABASE_SSLMODE": "require",
-            "COGNITO_USER_POOL_ID": {
-              "Ref": "CognitoUserPoolId"
-            },
-            "COGNITO_APP_CLIENT_ID": {
-              "Ref": "CognitoAppClientId"
-            },
-            "ALLOW_TENANT_SELF_REGISTRATION": "false",
-            "AUTH_MODE": "cognito"
-          }
-        },
-        "Tags": [
-          {
-            "Key": "lambda:createdBy",
-            "Value": "SAM"
-          }
-        ],
-        "TracingConfig": {
-          "Mode": "Active"
-        }
-      }
-    },
-    "DbMigratorFunctionRole": {
-      "Type": "AWS::IAM::Role",
-      "Properties": {
-        "AssumeRolePolicyDocument": {
-          "Version": "2012-10-17",
-          "Statement": [
-            {
-              "Action": [
-                "sts:AssumeRole"
-              ],
-              "Effect": "Allow",
-              "Principal": {
-                "Service": [
-                  "lambda.amazonaws.com"
-                ]
-              }
-            }
-          ]
-        },
-        "ManagedPolicyArns": [
-          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
-          "arn:aws:iam::aws:policy/AWSXrayWriteOnlyAccess",
-          "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
-        ],
-        "Policies": [
-          {
-            "PolicyName": "DbMigratorFunctionRolePolicy1",
-            "PolicyDocument": {
-              "Statement": [
-                {
-                  "Effect": "Allow",
-                  "Action": "secretsmanager:GetSecretValue",
-                  "Resource": {
-                    "Fn::Sub": "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:mastererp/*"
-                  }
-                }
-              ]
-            }
-          }
-        ],
-        "Tags": [
-          {
-            "Key": "lambda:createdBy",
-            "Value": "SAM"
-          }
-        ]
-      }
-    },
     "OnboardingSessionManagerFunction": {
       "Type": "AWS::Lambda::Function",
       "Metadata": {
@@ -309,31 +181,38 @@
         "Runtime": "python3.12",
         "Timeout": 30,
         "VpcConfig": {
-          "SubnetIds": [
-            "subnet-03588dfad2cf9d1e1",
-            "subnet-06fc0b76f1e6167ad"
-          ],
-          "SecurityGroupIds": [
-            "sg-00d5917aa994d3753"
-          ]
+          "SubnetIds": {
+            "Ref": "VpcSubnetIds"
+          },
+          "SecurityGroupIds": {
+            "Ref": "LambdaSecurityGroupIds"
+          }
         },
         "Environment": {
           "Variables": {
             "ENVIRONMENT": "dev",
-            "DATABASE_HOST": "mastererp-dev-data.ctoq2s2gkhm8.us-west-1.rds.amazonaws.com",
+            "DATABASE_HOST": {
+              "Ref": "DatabaseHost"
+            },
             "DATABASE_NAME": "mastererp",
-            "DATABASE_SECRET_ARN": "arn:aws:secretsmanager:us-west-1:277352717693:secret:mastererp/dev/database/application-kXansa",
+            "DATABASE_SECRET_ARN": {
+              "Ref": "DatabaseSecretArn"
+            },
             "DATABASE_SSLMODE": "require",
             "COGNITO_USER_POOL_ID": {
               "Ref": "CognitoUserPoolId"
             },
-            "COGNITO_APP_CLIENT_ID": "56psiha6rtmsu8qklace85k8m0",
+            "COGNITO_APP_CLIENT_ID": {
+              "Ref": "CognitoAppClientId"
+            },
             "ALLOW_TENANT_SELF_REGISTRATION": "false",
             "AUTH_MODE": "cognito",
             "CONTROL_PLANE_CALLER_ROLE_ARN": {
               "Ref": "ControlPlaneCallerRoleArn"
             },
-            "COGNITO_ISSUER": "https://cognito-idp.us-west-1.amazonaws.com/us-west-1_oCn3VipDO"
+            "COGNITO_ISSUER": {
+              "Fn::Sub": "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPoolId}"
+            }
           }
         },
         "Tags": [
@@ -379,7 +258,9 @@
                 {
                   "Effect": "Allow",
                   "Action": "secretsmanager:GetSecretValue",
-                  "Resource": "arn:aws:secretsmanager:us-west-1:277352717693:secret:mastererp/dev/database/application-kXansa"
+                  "Resource": {
+                    "Ref": "DatabaseSecretArn"
+                  }
                 }
               ]
             }
@@ -505,28 +386,35 @@
         "Runtime": "python3.12",
         "Timeout": 30,
         "VpcConfig": {
-          "SubnetIds": [
-            "subnet-03588dfad2cf9d1e1",
-            "subnet-06fc0b76f1e6167ad"
-          ],
-          "SecurityGroupIds": [
-            "sg-00d5917aa994d3753"
-          ]
+          "SubnetIds": {
+            "Ref": "VpcSubnetIds"
+          },
+          "SecurityGroupIds": {
+            "Ref": "LambdaSecurityGroupIds"
+          }
         },
         "Environment": {
           "Variables": {
             "ENVIRONMENT": "dev",
-            "DATABASE_HOST": "mastererp-dev-data.ctoq2s2gkhm8.us-west-1.rds.amazonaws.com",
+            "DATABASE_HOST": {
+              "Ref": "DatabaseHost"
+            },
             "DATABASE_NAME": "mastererp",
-            "DATABASE_SECRET_ARN": "arn:aws:secretsmanager:us-west-1:277352717693:secret:mastererp/dev/database/application-kXansa",
+            "DATABASE_SECRET_ARN": {
+              "Ref": "DatabaseSecretArn"
+            },
             "DATABASE_SSLMODE": "require",
             "COGNITO_USER_POOL_ID": {
               "Ref": "CognitoUserPoolId"
             },
-            "COGNITO_APP_CLIENT_ID": "56psiha6rtmsu8qklace85k8m0",
+            "COGNITO_APP_CLIENT_ID": {
+              "Ref": "CognitoAppClientId"
+            },
             "ALLOW_TENANT_SELF_REGISTRATION": "false",
             "AUTH_MODE": "cognito",
-            "COGNITO_ISSUER": "https://cognito-idp.us-west-1.amazonaws.com/us-west-1_oCn3VipDO"
+            "COGNITO_ISSUER": {
+              "Fn::Sub": "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPoolId}"
+            }
           }
         },
         "Tags": [
@@ -572,7 +460,9 @@
                 {
                   "Effect": "Allow",
                   "Action": "secretsmanager:GetSecretValue",
-                  "Resource": "arn:aws:secretsmanager:us-west-1:277352717693:secret:mastererp/dev/database/application-kXansa"
+                  "Resource": {
+                    "Ref": "DatabaseSecretArn"
+                  }
                 }
               ]
             }
@@ -1312,28 +1202,37 @@
         "Runtime": "python3.12",
         "Timeout": 30,
         "VpcConfig": {
-          "SubnetIds": [
-            "subnet-03588dfad2cf9d1e1",
-            "subnet-06fc0b76f1e6167ad"
-          ],
-          "SecurityGroupIds": [
-            "sg-00d5917aa994d3753"
-          ]
+          "SubnetIds": {
+            "Ref": "VpcSubnetIds"
+          },
+          "SecurityGroupIds": {
+            "Ref": "LambdaSecurityGroupIds"
+          }
         },
         "Environment": {
           "Variables": {
             "ENVIRONMENT": {
               "Ref": "Environment"
             },
-            "DATABASE_HOST": "mastererp-dev-data.ctoq2s2gkhm8.us-west-1.rds.amazonaws.com",
+            "DATABASE_HOST": {
+              "Ref": "DatabaseHost"
+            },
             "DATABASE_NAME": {
               "Ref": "DatabaseName"
             },
-            "DATABASE_SECRET_ARN": "arn:aws:secretsmanager:us-west-1:277352717693:secret:mastererp/dev/database/application-kXansa",
+            "DATABASE_SECRET_ARN": {
+              "Ref": "DatabaseSecretArn"
+            },
             "DATABASE_SSLMODE": "require",
-            "COGNITO_USER_POOL_ID": "us-west-1_oCn3VipDO",
-            "COGNITO_APP_CLIENT_ID": "56psiha6rtmsu8qklace85k8m0",
-            "COGNITO_ISSUER": "https://cognito-idp.us-west-1.amazonaws.com/us-west-1_oCn3VipDO",
+            "COGNITO_USER_POOL_ID": {
+              "Ref": "CognitoUserPoolId"
+            },
+            "COGNITO_APP_CLIENT_ID": {
+              "Ref": "CognitoAppClientId"
+            },
+            "COGNITO_ISSUER": {
+              "Fn::Sub": "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPoolId}"
+            },
             "ALLOW_TENANT_SELF_REGISTRATION": "false",
             "AUTH_MODE": "cognito"
           }

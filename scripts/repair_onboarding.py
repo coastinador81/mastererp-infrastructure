@@ -1,6 +1,4 @@
-"""Prepare/review/execute a selective update of the current Onboarding owner stack.
-Never creates a stack or changes API definitions or the five missing functions.
-"""
+"""Prepare/review/execute a guarded reconciliation of the DEV Onboarding stack."""
 import argparse,base64,copy,hashlib,json,time
 from pathlib import Path
 import boto3,yaml
@@ -12,8 +10,14 @@ STACK='mastererp-dev-onboarding'
 ALLOWED={'OnboardingSessionManagerFunction','OnboardingSessionManagerFunctionRole',
          'OnboardingProgressTrackerFunction','OnboardingProgressTrackerFunctionRole',
          'OnboardingProvisionerFunction','OnboardingProvisionerFunctionRole',
-         'TenantCreatorFunction','TenantCreatorFunctionRole'}
-FUNCTIONS={'OnboardingSessionManagerFunction':'mastererp-dev-onboarding-session-manager',
+         'TenantCreatorFunction','TenantCreatorFunctionRole',
+         'ModuleCatalogReaderFunction','TenantConfigManagerFunction',
+         'TenantModuleManagerFunction'}
+RETIRED={'DbMigratorFunction','DbMigratorFunctionRole'}
+FUNCTIONS={'ModuleCatalogReaderFunction':'mastererp-dev-module-catalog-reader',
+           'TenantConfigManagerFunction':'mastererp-dev-tenant-config-manager',
+           'TenantModuleManagerFunction':'mastererp-dev-tenant-module-manager',
+           'OnboardingSessionManagerFunction':'mastererp-dev-onboarding-session-manager',
            'OnboardingProgressTrackerFunction':'mastererp-dev-onboarding-progress-tracker',
            'OnboardingProvisionerFunction':'mastererp-dev-onboarding-provisioner',
            'TenantCreatorFunction':'mastererp-dev-tenant-creator'}
@@ -23,6 +27,9 @@ REQUIRED_PARAMETERS={
     'DatabaseSecretArn':'arn:aws:secretsmanager:us-west-1:277352717693:secret:mastererp/dev/database/application-kXansa',
     'CognitoUserPoolId':'us-west-1_oCn3VipDO',
     'CognitoAppClientId':'56psiha6rtmsu8qklace85k8m0',
+    'EnableLambdaVpc':'true',
+    'VpcSubnetIds':'subnet-03588dfad2cf9d1e1,subnet-06fc0b76f1e6167ad',
+    'LambdaSecurityGroupIds':'sg-00d5917aa994d3753',
 }
 
 def main():
@@ -38,6 +45,11 @@ def main():
     original=c.get_template(StackName=STACK,TemplateStage='Original')['TemplateBody']
     original=yaml.safe_load(original) if isinstance(original,str) else original
     desired=assemble();candidate=copy.deepcopy(original)
+    for key in REQUIRED_PARAMETERS:
+        candidate['Parameters'][key]=copy.deepcopy(desired['Parameters'][key])
+    for key in RETIRED:
+        candidate['Resources'].pop(key,None)
+    candidate['Outputs'].pop('DbMigratorFunctionName',None)
     candidate['Resources']['TenantCreatorFunction']['Properties']['Code'] = (
         desired['Resources']['TenantCreatorFunction']['Properties']['Code'])
     tenant_env=candidate['Resources']['TenantCreatorFunction']['Properties']['Environment']['Variables']
@@ -54,14 +66,17 @@ def main():
     guard(original);guard(candidate)
     changed={k for k in original['Resources'] if original['Resources'][k]!=candidate['Resources'].get(k)}
     original_resources=set(original['Resources']);candidate_resources=set(candidate['Resources'])
-    unexpected=changed-ALLOWED
-    if unexpected or original_resources!=candidate_resources:
+    retired_present=RETIRED & original_resources
+    unexpected=changed-ALLOWED-RETIRED
+    if unexpected or original_resources-candidate_resources!=retired_present or candidate_resources-original_resources:
         raise ValueError('Unsafe stack drift: changed='+','.join(sorted(unexpected))
             +'; missing='+','.join(sorted(original_resources-candidate_resources))
             +'; added='+','.join(sorted(candidate_resources-original_resources)))
     for k in original:
-        if k not in ('Resources','Parameters','Metadata'): assert original[k]==candidate[k],k
-    assert {k:v for k,v in original['Parameters'].items() if k not in ('ReviewedArtifactBucket','ReviewedArtifactKey')}=={k:v for k,v in candidate['Parameters'].items() if k not in ('ReviewedArtifactBucket','ReviewedArtifactKey')}
+        if k not in ('Resources','Parameters','Metadata','Outputs'): assert original[k]==candidate[k],k
+    unchanged_parameters=set(original['Parameters'])-set(REQUIRED_PARAMETERS)
+    assert all(original['Parameters'][key]==candidate['Parameters'][key]
+        for key in unchanged_parameters)
     function_configs={}
     for logical,name in FUNCTIONS.items():
         assert c.describe_stack_resource(StackName=STACK,LogicalResourceId=logical)['StackResourceDetail']['PhysicalResourceId']==name
@@ -80,7 +95,9 @@ def main():
     assert all(REQUIRED_PARAMETERS.values())
     params=[{'ParameterKey':x['ParameterKey'],'UsePreviousValue':True}
         for x in stack['Parameters']
-        if x['ParameterKey'] not in ('ReviewedArtifactBucket','ReviewedArtifactKey')]
+        if x['ParameterKey'] not in set(REQUIRED_PARAMETERS)|{'ReviewedArtifactBucket','ReviewedArtifactKey'}]
+    params += [{'ParameterKey':key,'ParameterValue':value}
+        for key,value in REQUIRED_PARAMETERS.items()]
     params += [{'ParameterKey':'ReviewedArtifactBucket','ParameterValue':bucket},{'ParameterKey':'ReviewedArtifactKey','ParameterValue':key}]
     change='foundation-repair-'+str(int(time.time()))
     result=c.create_change_set(StackName=STACK,ChangeSetName=change,ChangeSetType='UPDATE',
@@ -100,8 +117,12 @@ def main():
     canonical=lambda value:json.loads(json.dumps(value,sort_keys=True))
     assert canonical(before['Resources']['AdminHttpApi'])==canonical(after['Resources']['AdminHttpApi']),'API definition changed'
     for item in changes:
-        assert item['Action']=='Modify' and item.get('Replacement','False')=='False','Unsafe replacement/add/delete'
         name=item['LogicalResourceId']
+        if item['Action']=='Remove':
+            assert name in RETIRED and item['ResourceType'] in {
+                'AWS::Lambda::Function','AWS::IAM::Role'},'Unexpected removal'
+            continue
+        assert item['Action']=='Modify' and item.get('Replacement','False')=='False','Unsafe replacement/add/delete'
         if item['ResourceType']=='AWS::ApiGatewayV2::Integration':
             assert original['Resources'][name]==candidate['Resources'][name]
             assert item['Details'] and all(detail['Evaluation']=='Dynamic'
@@ -114,6 +135,11 @@ def main():
         print('Reviewed change set prepared, not executed: '+change);return
     c.execute_change_set(StackName=STACK,ChangeSetName=change)
     c.get_waiter('stack_update_complete').wait(StackName=STACK)
+    deployed=c.describe_stacks(StackName=STACK)['Stacks'][0]
+    deployed_parameters={item['ParameterKey']:item['ParameterValue']
+        for item in deployed['Parameters']}
+    assert all(deployed_parameters[key]==value
+        for key,value in REQUIRED_PARAMETERS.items())
     assert fingerprint(inventory(a))==fingerprint(baseline), 'API graph/configuration changed'
     for logical,name in FUNCTIONS.items():
         conf=l.get_function_configuration(FunctionName=name)
@@ -122,7 +148,11 @@ def main():
         assert conf['VpcConfig']['SubnetIds']==before['VpcConfig']['SubnetIds']
         assert conf['VpcConfig']['SecurityGroupIds']==before['VpcConfig']['SecurityGroupIds']
         if logical=='TenantCreatorFunction':
-            assert conf['CodeSha256']==base64.b64encode(hashlib.sha256(raw).digest()).decode()
+            code_changed=(original['Resources'][logical]['Properties']['Code']!=
+                candidate['Resources'][logical]['Properties']['Code'])
+            expected_sha=(base64.b64encode(hashlib.sha256(raw).digest()).decode()
+                if code_changed else before['CodeSha256'])
+            assert conf['CodeSha256']==expected_sha
             env=conf['Environment']['Variables']
             assert env['DATABASE_HOST']==REQUIRED_PARAMETERS['DatabaseHost']
             assert env['DATABASE_NAME']==REQUIRED_PARAMETERS['DatabaseName']
