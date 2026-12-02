@@ -26,6 +26,8 @@ def main():
         callbacks=('https://dev.uonify.com/api/auth/mastererp/callback','https://finanzas-dev.uonify.com/auth/callback','https://ecom-dev.uonify.com/auth/callback','https://transporte-dev.uonify.com/auth/callback','https://nexus-dev.uonify.com/auth/callback','https://inventario-dev.uonify.com/','http://127.0.0.1:5182/','http://127.0.0.1:5180/auth/callback','http://127.0.0.1:5181/auth/callback','http://127.0.0.1:5182/auth/callback','http://127.0.0.1:5183/auth/callback')
         logouts=('https://finanzas-dev.uonify.com/','https://ecom-dev.uonify.com/','https://transporte-dev.uonify.com/','https://nexus-dev.uonify.com/','https://inventario-dev.uonify.com/','http://127.0.0.1:5182/','http://127.0.0.1:5180/','http://127.0.0.1:5181/','http://127.0.0.1:5182/','http://127.0.0.1:5183/')
         if a.domain=='identity':
+            candidate['Resources']['UserPool']['Properties']['AdminCreateUserConfig']=copy.deepcopy(
+                source_candidate['Resources']['UserPool']['Properties']['AdminCreateUserConfig'])
             source_web=source_candidate['Resources']['WebClient']['Properties']
             assert all(value in source_web['CallbackURLs'] for value in callbacks)
             assert all(value in source_web['LogoutURLs'] for value in logouts)
@@ -38,7 +40,12 @@ def main():
                 for value in source_storefront[field]:
                     if value not in candidate['Resources']['StorefrontClient']['Properties'][field]:candidate['Resources']['StorefrontClient']['Properties'][field].append(value)
         for key,value in before['Resources'].items():
-            if a.domain=='identity' and key=='WebClient':
+            if a.domain=='identity' and key=='UserPool':
+                expected=copy.deepcopy(value)
+                expected['Properties']['AdminCreateUserConfig']=copy.deepcopy(
+                    source_candidate['Resources'][key]['Properties']['AdminCreateUserConfig'])
+                assert candidate['Resources'][key]==expected
+            elif a.domain=='identity' and key=='WebClient':
                 expected=copy.deepcopy(value)
                 for callback in callbacks:
                     if callback not in expected['Properties']['CallbackURLs']:expected['Properties']['CallbackURLs'].append(callback)
@@ -64,7 +71,7 @@ def main():
             raise
         plan=c.describe_change_set(StackName=stack,ChangeSetName=changes)
         result=[x['ResourceChange'] for x in plan['Changes']]
-        allowed={'WebClient','StorefrontClient'} if a.domain=='identity' else {'FrontendPublisherRole'}
+        allowed={'UserPool','WebClient','StorefrontClient'} if a.domain=='identity' else {'FrontendPublisherRole'}
         assert all(x['LogicalResourceId'] in allowed and x['Action'] in ('Add','Modify') and x.get('Replacement','False')=='False' for x in result)
         records=c.list_stack_resources(StackName=stack)['StackResourceSummaries']
         plan_file.write_text(json.dumps({'stack':stack,'change':changes,'changes':result,'ids':{x['LogicalResourceId']:x['PhysicalResourceId'] for x in records}},indent=2))

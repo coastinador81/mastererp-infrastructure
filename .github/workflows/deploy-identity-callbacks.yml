@@ -42,3 +42,5 @@ jobs:
         run: |
           set -euo pipefail
           aws cognito-idp describe-user-pool-client --user-pool-id us-west-1_oCn3VipDO --client-id 56psiha6rtmsu8qklace85k8m0 --query "UserPoolClient.[contains(CallbackURLs, 'https://dev.uonify.com/api/auth/mastererp/callback'), contains(CallbackURLs, 'https://transporte-dev.uonify.com/auth/callback'), contains(LogoutURLs, 'https://transporte-dev.uonify.com/')]" --output text | grep -q $'True\tTrue\tTrue'
+      - name: Verify storefront self-registration
+        run: test "$(aws cognito-idp describe-user-pool --user-pool-id us-west-1_oCn3VipDO --query 'UserPool.AdminCreateUserConfig.AllowAdminCreateUserOnly' --output text)" = False
