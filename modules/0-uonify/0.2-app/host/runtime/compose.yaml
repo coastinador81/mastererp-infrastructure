@@ -120,6 +120,7 @@ x-backend: &backend
 # besides the local one; the overlay forces the admin simple login off on this origin anyway.
 x-env-common: &env-common
   UONIFY_ORIGIN: https://dev.uonify.com
+  UONIFY_STOREFRONT_API_URL: https://btqqku792c.execute-api.us-west-1.amazonaws.com
   UONIFY_ADMIN_EMAIL_TRANSPORT: ses
   UONIFY_ADMIN_EMAIL_FROM: Uonify <acceso-dev@uonify.com>
   UONIFY_ADMIN_EMAIL_REGION: eu-west-1
