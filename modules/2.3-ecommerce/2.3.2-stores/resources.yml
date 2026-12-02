@@ -416,6 +416,18 @@
         }
       }
     },
+    "StoresPaymentProvidersRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "RouteKey": "GET /v1/companies/{company_id}/stores/payment-providers",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
+        "Target": {
+          "Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]
+        }
+      }
+    },
     "StoresCreateRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
