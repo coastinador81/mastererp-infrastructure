@@ -1,0 +1,28 @@
+{
+  "Description": "DEV private Cognito access for confirmed tenant owner verification",
+  "Metadata": {"MasterERP": {"DeployStandalone": false, "PhysicalOwnerStack": "mastererp-dev-onboarding", "FunctionalOwner": "1.0-platform-base/1.1-tenant-onboarding"}},
+  "Resources": {
+    "TenantOwnerCognitoEndpoint": {
+      "Type": "AWS::EC2::VPCEndpoint",
+      "Properties": {
+        "VpcEndpointType": "Interface",
+        "VpcId": "vpc-048771aa5c0e121bd",
+        "ServiceName": {"Fn::Sub": "com.amazonaws.${AWS::Region}.cognito-idp"},
+        "PrivateDnsEnabled": true,
+        "SubnetIds": ["subnet-03588dfad2cf9d1e1", "subnet-06fc0b76f1e6167ad"],
+        "SecurityGroupIds": ["sg-04e31974ffb89d540"],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [{
+            "Effect": "Allow",
+            "Principal": "*",
+            "Action": "cognito-idp:AdminGetUser",
+            "Resource": "arn:aws:cognito-idp:us-west-1:277352717693:userpool/us-west-1_oCn3VipDO",
+            "Condition": {"ArnEquals": {"aws:PrincipalArn": {"Fn::GetAtt": ["TenantCreatorFunctionRole", "Arn"]}}}
+          }]
+        },
+        "Tags": [{"Key": "Name", "Value": "mastererp-dev-onboarding-cognito"}]
+      }
+    }
+  }
+}

@@ -13,11 +13,13 @@
     },
     "DatabaseHost": {
       "Type": "String",
-      "Default": "pending"
+      "AllowedPattern": "^(?!pending$).+\\..+$",
+      "ConstraintDescription": "Provide a real database hostname; pending is not valid."
     },
     "DatabaseSecretArn": {
       "Type": "String",
-      "Default": ""
+      "AllowedPattern": "^arn:(aws|aws-us-gov|aws-cn):secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:.+$",
+      "ConstraintDescription": "Provide the application database secret ARN."
     },
     "DatabaseName": {
       "Type": "String",
@@ -25,11 +27,13 @@
     },
     "CognitoUserPoolId": {
       "Type": "String",
-      "Default": ""
+      "AllowedPattern": "^[a-z0-9-]+_[A-Za-z0-9]+$",
+      "ConstraintDescription": "Provide a Cognito user pool ID."
     },
     "CognitoAppClientId": {
       "Type": "String",
-      "Default": ""
+      "AllowedPattern": "^[A-Za-z0-9]+$",
+      "ConstraintDescription": "Provide a Cognito app client ID."
     },
     "EnableLambdaVpc": {
       "Type": "String",
@@ -52,10 +56,14 @@
       "Default": "../../../../mastererp-platform/services/platform-base/db-migrator/"
     },
     "VpcSubnetIds": {
-      "Type": "CommaDelimitedList"
+      "Type": "CommaDelimitedList",
+      "AllowedPattern": "^subnet-[0-9a-f]+$",
+      "ConstraintDescription": "Provide valid private subnet IDs."
     },
     "LambdaSecurityGroupIds": {
-      "Type": "CommaDelimitedList"
+      "Type": "CommaDelimitedList",
+      "AllowedPattern": "^sg-[0-9a-f]+$",
+      "ConstraintDescription": "Provide valid Lambda security group IDs."
     },
     "ReviewedArtifactBucket": {
       "Type": "String"
@@ -686,6 +694,9 @@
             },
             "ALLOW_TENANT_SELF_REGISTRATION": "false",
             "AUTH_MODE": "cognito",
+            "COGNITO_ISSUER": {
+              "Fn::Sub": "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPoolId}"
+            },
             "CONTROL_PLANE_CALLER_ROLE_ARN": {
               "Ref": "ControlPlaneCallerRoleArn"
             }

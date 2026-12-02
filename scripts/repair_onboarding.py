@@ -1,21 +1,29 @@
 """Prepare/review/execute a selective update of the current Onboarding owner stack.
 Never creates a stack or changes API definitions or the five missing functions.
 """
-import argparse,base64,hashlib,json,time
+import argparse,base64,copy,hashlib,json,time
 from pathlib import Path
 import boto3,yaml
 from admin_api_model import assemble, guard, fingerprint
 from stabilize_admin_api import inventory
+from owner_access_config import reconcile_owner
 ROOT=Path(__file__).resolve().parents[1]
 STACK='mastererp-dev-onboarding'
 ALLOWED={'OnboardingSessionManagerFunction','OnboardingSessionManagerFunctionRole',
          'OnboardingProgressTrackerFunction','OnboardingProgressTrackerFunctionRole',
          'OnboardingProvisionerFunction','OnboardingProvisionerFunctionRole',
-         'TenantCreatorFunction'}
+         'TenantCreatorFunction','TenantCreatorFunctionRole'}
 FUNCTIONS={'OnboardingSessionManagerFunction':'mastererp-dev-onboarding-session-manager',
            'OnboardingProgressTrackerFunction':'mastererp-dev-onboarding-progress-tracker',
            'OnboardingProvisionerFunction':'mastererp-dev-onboarding-provisioner',
            'TenantCreatorFunction':'mastererp-dev-tenant-creator'}
+REQUIRED_PARAMETERS={
+    'DatabaseHost':'mastererp-dev-data.ctoq2s2gkhm8.us-west-1.rds.amazonaws.com',
+    'DatabaseName':'mastererp',
+    'DatabaseSecretArn':'arn:aws:secretsmanager:us-west-1:277352717693:secret:mastererp/dev/database/application-kXansa',
+    'CognitoUserPoolId':'us-west-1_oCn3VipDO',
+    'CognitoAppClientId':'56psiha6rtmsu8qklace85k8m0',
+}
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -29,17 +37,37 @@ def main():
     assert stack['StackStatus'] in ('CREATE_COMPLETE','UPDATE_COMPLETE','UPDATE_ROLLBACK_COMPLETE')
     original=c.get_template(StackName=STACK,TemplateStage='Original')['TemplateBody']
     original=yaml.safe_load(original) if isinstance(original,str) else original
-    candidate=assemble()
+    desired=assemble();candidate=copy.deepcopy(original)
+    candidate['Resources']['TenantCreatorFunction']['Properties']['Code'] = (
+        desired['Resources']['TenantCreatorFunction']['Properties']['Code'])
+    tenant_env=candidate['Resources']['TenantCreatorFunction']['Properties']['Environment']['Variables']
+    tenant_env['DATABASE_HOST']=REQUIRED_PARAMETERS['DatabaseHost']
+    tenant_env['DATABASE_NAME']=REQUIRED_PARAMETERS['DatabaseName']
+    tenant_env['DATABASE_SECRET_ARN']=REQUIRED_PARAMETERS['DatabaseSecretArn']
+    tenant_env['COGNITO_USER_POOL_ID']=REQUIRED_PARAMETERS['CognitoUserPoolId']
+    tenant_env['COGNITO_APP_CLIENT_ID']=REQUIRED_PARAMETERS['CognitoAppClientId']
+    tenant_env['COGNITO_ISSUER']=(
+        'https://cognito-idp.us-west-1.amazonaws.com/'
+        +REQUIRED_PARAMETERS['CognitoUserPoolId'])
+    candidate['Resources']['TenantCreatorFunctionRole'] = desired['Resources']['TenantCreatorFunctionRole']
+    reconcile_owner(candidate, l.get_function_configuration(FunctionName=FUNCTIONS['TenantCreatorFunction']))
     guard(original);guard(candidate)
     changed={k for k in original['Resources'] if original['Resources'][k]!=candidate['Resources'].get(k)}
-    assert changed.issubset(FUNCTIONS) and set(original['Resources'])==set(candidate['Resources'])
+    original_resources=set(original['Resources']);candidate_resources=set(candidate['Resources'])
+    unexpected=changed-ALLOWED
+    if unexpected or original_resources!=candidate_resources:
+        raise ValueError('Unsafe stack drift: changed='+','.join(sorted(unexpected))
+            +'; missing='+','.join(sorted(original_resources-candidate_resources))
+            +'; added='+','.join(sorted(candidate_resources-original_resources)))
     for k in original:
         if k not in ('Resources','Parameters','Metadata'): assert original[k]==candidate[k],k
     assert {k:v for k,v in original['Parameters'].items() if k not in ('ReviewedArtifactBucket','ReviewedArtifactKey')}=={k:v for k,v in candidate['Parameters'].items() if k not in ('ReviewedArtifactBucket','ReviewedArtifactKey')}
+    function_configs={}
     for logical,name in FUNCTIONS.items():
         assert c.describe_stack_resource(StackName=STACK,LogicalResourceId=logical)['StackResourceDetail']['PhysicalResourceId']==name
         config=l.get_function_configuration(FunctionName=name)
         assert config['Runtime']=='python3.12' and config['Architectures']==['x86_64']
+        function_configs[name]=config
     api_id=c.describe_stack_resource(StackName=STACK,LogicalResourceId='AdminHttpApi')['StackResourceDetail']['PhysicalResourceId']
     assert api_id=='qx8nmypdhi' and a.get_api(ApiId=api_id)['Name']=='mastererp-dev-admin-api'
     baseline=inventory(a)
@@ -49,7 +77,10 @@ def main():
     assert s3.get_bucket_location(Bucket=bucket)['LocationConstraint']=='us-west-1'
     raw=args.artifact.read_bytes();sha=hashlib.sha256(raw).hexdigest();key='mastererp-dev-onboarding/reviewed/'+sha+'.zip'
     s3.put_object(Bucket=bucket,Key=key,Body=raw,ContentType='application/zip',ServerSideEncryption='AES256')
-    params=[{'ParameterKey':x['ParameterKey'],'UsePreviousValue':True} for x in stack['Parameters'] if x['ParameterKey'] not in ('ReviewedArtifactBucket','ReviewedArtifactKey')]
+    assert all(REQUIRED_PARAMETERS.values())
+    params=[{'ParameterKey':x['ParameterKey'],'UsePreviousValue':True}
+        for x in stack['Parameters']
+        if x['ParameterKey'] not in ('ReviewedArtifactBucket','ReviewedArtifactKey')]
     params += [{'ParameterKey':'ReviewedArtifactBucket','ParameterValue':bucket},{'ParameterKey':'ReviewedArtifactKey','ParameterValue':key}]
     change='foundation-repair-'+str(int(time.time()))
     result=c.create_change_set(StackName=STACK,ChangeSetName=change,ChangeSetType='UPDATE',
@@ -84,12 +115,23 @@ def main():
     c.execute_change_set(StackName=STACK,ChangeSetName=change)
     c.get_waiter('stack_update_complete').wait(StackName=STACK)
     assert fingerprint(inventory(a))==fingerprint(baseline), 'API graph/configuration changed'
-    for name in FUNCTIONS.values():
+    for logical,name in FUNCTIONS.items():
         conf=l.get_function_configuration(FunctionName=name)
         assert conf['State']=='Active' and conf['LastUpdateStatus']=='Successful'
-        assert conf['CodeSha256']==base64.b64encode(hashlib.sha256(raw).digest()).decode()
-        assert set(conf['VpcConfig']['SubnetIds'])=={'subnet-03588dfad2cf9d1e1','subnet-06fc0b76f1e6167ad'}
-        assert conf['VpcConfig']['SecurityGroupIds']==['sg-00d5917aa994d3753']
+        before=function_configs[name]
+        assert conf['VpcConfig']['SubnetIds']==before['VpcConfig']['SubnetIds']
+        assert conf['VpcConfig']['SecurityGroupIds']==before['VpcConfig']['SecurityGroupIds']
+        if logical=='TenantCreatorFunction':
+            assert conf['CodeSha256']==base64.b64encode(hashlib.sha256(raw).digest()).decode()
+            env=conf['Environment']['Variables']
+            assert env['DATABASE_HOST']==REQUIRED_PARAMETERS['DatabaseHost']
+            assert env['DATABASE_NAME']==REQUIRED_PARAMETERS['DatabaseName']
+            assert env['DATABASE_SECRET_ARN']==REQUIRED_PARAMETERS['DatabaseSecretArn']
+            assert env['COGNITO_USER_POOL_ID']==REQUIRED_PARAMETERS['CognitoUserPoolId']
+            assert env['COGNITO_APP_CLIENT_ID']==REQUIRED_PARAMETERS['CognitoAppClientId']
+            assert env['COGNITO_ISSUER']==(
+                'https://cognito-idp.us-west-1.amazonaws.com/'
+                +REQUIRED_PARAMETERS['CognitoUserPoolId'])
     print('Selective Onboarding repair complete; API routes/integrations/CORS preserved.')
 
 if __name__=='__main__':main()

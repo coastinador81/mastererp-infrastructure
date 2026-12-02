@@ -15,6 +15,9 @@ SOCKET = '/run/uonify-control/control.sock'
 ENDPOINT = 'https://qx8nmypdhi.execute-api.us-west-1.amazonaws.com'
 REGION = 'us-west-1'
 SERVICE = 'execute-api'
+COGNITO_SERVICE = 'cognito-idp'
+COGNITO_POOL = 'us-west-1_oCn3VipDO'
+COGNITO_ISSUER = f'https://cognito-idp.{REGION}.amazonaws.com/{COGNITO_POOL}'
 UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 ROUTES = tuple(re.compile(value) for value in (
     r'POST /v1/tenants', r'POST /v1/installations', rf'GET /v1/installations/{UUID}',
@@ -44,11 +47,54 @@ def credentials():
     return value['AccessKeyId'], value['SecretAccessKey'], value['Token']
 
 
-def _key(secret, date):
+def _key(secret, date, service=SERVICE):
     date_key = hmac.new(('AWS4' + secret).encode(), date.encode(), hashlib.sha256).digest()
     region_key = hmac.new(date_key, REGION.encode(), hashlib.sha256).digest()
-    service_key = hmac.new(region_key, SERVICE.encode(), hashlib.sha256).digest()
+    service_key = hmac.new(region_key, service.encode(), hashlib.sha256).digest()
     return hmac.new(service_key, b'aws4_request', hashlib.sha256).digest()
+
+
+def confirmed_owner(email, credentials_value):
+    """Read one confirmed Cognito identity; never trust identity fields from Docker."""
+    access, secret, token = credentials_value
+    host = f'cognito-idp.{REGION}.amazonaws.com'
+    body = json.dumps({'UserPoolId': COGNITO_POOL, 'Username': email},
+                      separators=(',', ':'), sort_keys=True).encode()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    amz_date, short_date = now.strftime('%Y%m%dT%H%M%SZ'), now.strftime('%Y%m%d')
+    headers = {'content-type': 'application/x-amz-json-1.1', 'host': host,
+               'x-amz-date': amz_date, 'x-amz-security-token': token,
+               'x-amz-target': 'AWSCognitoIdentityProviderService.AdminGetUser'}
+    signed = ';'.join(sorted(headers))
+    canonical_headers = ''.join(key + ':' + headers[key] + '\n' for key in sorted(headers))
+    canonical = '\n'.join(('POST', '/', '', canonical_headers, signed,
+                            hashlib.sha256(body).hexdigest()))
+    scope = f'{short_date}/{REGION}/{COGNITO_SERVICE}/aws4_request'
+    to_sign = '\n'.join(('AWS4-HMAC-SHA256', amz_date, scope,
+                         hashlib.sha256(canonical.encode()).hexdigest()))
+    signature = hmac.new(_key(secret, short_date, COGNITO_SERVICE), to_sign.encode(),
+                         hashlib.sha256).hexdigest()
+    headers['authorization'] = (f'AWS4-HMAC-SHA256 Credential={access}/{scope}, '
+                                f'SignedHeaders={signed}, Signature={signature}')
+    request = urllib.request.Request(f'https://{host}/', method='POST', headers=headers, data=body)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            user = json.loads(response.read(128_001))
+    except urllib.error.HTTPError as error:
+        raw = error.read(128_001)
+        try:
+            code = str(json.loads(raw).get('__type') or '').split('#')[-1]
+        except (json.JSONDecodeError, AttributeError):
+            code = ''
+        if code == 'UserNotFoundException':
+            return None
+        raise
+    attributes = {item.get('Name'): item.get('Value') for item in user.get('UserAttributes', [])
+                  if isinstance(item, dict)}
+    if (user.get('UserStatus') != 'CONFIRMED' or attributes.get('email_verified') != 'true'
+            or str(attributes.get('email') or '').lower() != email or not attributes.get('sub')):
+        return None
+    return {'issuer': COGNITO_ISSUER, 'subject': attributes['sub'], 'email': email}
 
 
 def signed_request(message):
@@ -61,10 +107,22 @@ def signed_request(message):
     if (not customer_creation and not re.fullmatch(UUID, tenant)) or not re.fullmatch(UUID, admin):
         return 400, {'code': 'invalid_context', 'error': 'Invalid control context'}
     body_value = message.get('body')
+    credentials_value = credentials()
+    if method == 'PUT' and path.endswith('/owner'):
+        if not isinstance(body_value, dict):
+            return 400, {'code': 'invalid_owner_email', 'error': 'Invalid owner request'}
+        email = str(body_value.get('email') or '').strip().lower()
+        if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email) or len(email) > 254:
+            return 400, {'code': 'invalid_owner_email', 'error': 'Invalid owner email'}
+        identity = confirmed_owner(email, credentials_value)
+        if identity is None:
+            return 409, {'code': 'owner_identity_not_registered',
+                         'error': 'Owner must complete the first sign in'}
+        body_value = {**body_value, 'email': email, 'confirmed_identity': identity}
     body = b'' if body_value is None else json.dumps(body_value, separators=(',', ':'), sort_keys=True).encode()
     now = datetime.datetime.now(datetime.timezone.utc)
     amz_date, short_date = now.strftime('%Y%m%dT%H%M%SZ'), now.strftime('%Y%m%d')
-    access, secret, token = credentials()
+    access, secret, token = credentials_value
     host = urlsplit(ENDPOINT).netloc
     headers = {'content-type': 'application/json', 'host': host, 'x-amz-date': amz_date,
                'x-amz-security-token': token, 'x-uonify-admin-id': admin}

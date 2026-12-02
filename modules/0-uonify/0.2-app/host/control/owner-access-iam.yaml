@@ -1,0 +1,26 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Permiso mínimo del firmador Uonify DEV para verificar propietarios MasterERP.
+
+Parameters:
+  SignerRoleName:
+    Type: String
+    Description: Nombre físico del InstanceRole del host uonify-dev-backend.
+  CognitoUserPoolId:
+    Type: String
+    Default: us-west-1_oCn3VipDO
+    AllowedPattern: "[a-z]{2}-[a-z]+-[0-9]_[A-Za-z0-9]+"
+
+Resources:
+  OwnerIdentityVerificationPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: uonify-dev-owner-identity-verification
+      Roles:
+        - !Ref SignerRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: VerifyMasterErpTenantOwner
+            Effect: Allow
+            Action: cognito-idp:AdminGetUser
+            Resource: !Sub "arn:${AWS::Partition}:cognito-idp:us-west-1:${AWS::AccountId}:userpool/${CognitoUserPoolId}"
