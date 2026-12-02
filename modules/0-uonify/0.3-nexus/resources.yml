@@ -131,6 +131,14 @@ Resources:
       AuthorizationType: JWT
       AuthorizerId: !Ref AdminJwtAuthorizerId
       Target: !Join ['/', ['integrations', !Ref ConnectorIntegration]]
+  StripeConnectionDisconnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ExistingAdminApiId
+      RouteKey: 'DELETE /v1/companies/{company_id}/nexus/payment-providers/stripe/connection'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref AdminJwtAuthorizerId
+      Target: !Join ['/', ['integrations', !Ref ConnectorIntegration]]
   StripeConnectionResumeRoute:
     Type: AWS::ApiGatewayV2::Route
     Properties:
