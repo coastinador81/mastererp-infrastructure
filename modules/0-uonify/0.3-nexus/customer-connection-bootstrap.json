@@ -1,0 +1,73 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Customer-owned, revocable MasterERP connection verifier. Creates no application resources and stores no AWS access keys.",
+  "Parameters": {
+    "UonifyControlPrincipalArn": {
+      "Type": "String",
+      "AllowedPattern": "^arn:(aws|aws-us-gov):iam::[0-9]{12}:(role|user)/[A-Za-z0-9+=,.@_/-]+$"
+    },
+    "ExternalId": {
+      "Type": "String",
+      "NoEcho": true,
+      "MinLength": 32,
+      "MaxLength": 128,
+      "AllowedPattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "InstallationId": {
+      "Type": "String",
+      "AllowedPattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    }
+  },
+  "Resources": {
+    "ConnectionVerifierRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": {"Fn::Sub": "MasterERP-ConnectionVerifier-${InstallationId}"},
+        "Description": "Read-only Uonify connection verification role protected by an installation-specific ExternalId.",
+        "MaxSessionDuration": 900,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [{
+            "Sid": "UonifyControlPlaneOnly",
+            "Effect": "Allow",
+            "Principal": {"AWS": {"Ref": "UonifyControlPrincipalArn"}},
+            "Action": "sts:AssumeRole",
+            "Condition": {
+              "StringEquals": {"sts:ExternalId": {"Ref": "ExternalId"}},
+              "Bool": {"aws:SecureTransport": "true"}
+            }
+          }]
+        },
+        "Policies": [{
+          "PolicyName": "MasterERPConnectionDiscovery",
+          "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [{
+              "Sid": "ReadDeploymentInventory",
+              "Effect": "Allow",
+              "Action": [
+                "cloudformation:DescribeStacks",
+                "cloudformation:ListStacks",
+                "servicequotas:GetAWSDefaultServiceQuota",
+                "servicequotas:GetServiceQuota",
+                "servicequotas:ListServiceQuotas",
+                "tag:GetResources"
+              ],
+              "Resource": "*"
+            }]
+          }
+        }],
+        "Tags": [
+          {"Key": "MasterERPInstallationId", "Value": {"Ref": "InstallationId"}},
+          {"Key": "ManagedBy", "Value": "UonifyBootstrap"}
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "AccountId": {"Value": {"Ref": "AWS::AccountId"}},
+    "VerifierRoleArn": {"Value": {"Fn::GetAtt": ["ConnectionVerifierRole", "Arn"]}},
+    "InstallationId": {"Value": {"Ref": "InstallationId"}},
+    "ConnectionContractVersion": {"Value": "mastererp-cloud-connection-v1"}
+  }
+}

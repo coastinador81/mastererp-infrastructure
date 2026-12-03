@@ -1,0 +1,29 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Per-installation Uonify runtime identity for storefront-domain reconciliation",
+  "Parameters": {
+    "InstallationId": {"Type": "String", "AllowedPattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+    "DatabaseResourceId": {"Type": "String", "AllowedPattern": "^db-[A-Z0-9]+$"},
+    "ConnectionSecretArn": {"Type": "String", "AllowedPattern": "^arn:[a-z0-9-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$"},
+    "CustomerDomainRoleArn": {"Type": "String", "AllowedPattern": "^arn:[a-z0-9-]+:iam::[0-9]{12}:role/MasterERP-DomainReconciler-[0-9a-f-]+$"}
+  },
+  "Resources": {
+    "DomainReconcilerRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": {"Fn::Sub": "mastererp-domain-reconciler-${InstallationId}"},
+        "MaxSessionDuration": 900,
+        "AssumeRolePolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}]},
+        "Policies": [{"PolicyName": "SingleInstallationRuntime", "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {"Sid": "ConnectAsDedicatedControlRole", "Effect": "Allow", "Action": "rds-db:connect", "Resource": {"Fn::Sub": "arn:${AWS::Partition}:rds-db:${AWS::Region}:${AWS::AccountId}:dbuser:${DatabaseResourceId}/mastererp_control_service"}},
+            {"Sid": "ReadSingleOpaqueConnectionSecret", "Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": {"Ref": "ConnectionSecretArn"}},
+            {"Sid": "AssumeSingleCustomerDomainRole", "Effect": "Allow", "Action": "sts:AssumeRole", "Resource": {"Ref": "CustomerDomainRoleArn"}}
+          ]
+        }}]
+      }
+    }
+  },
+  "Outputs": {"RoleArn": {"Value": {"Fn::GetAtt": ["DomainReconcilerRole", "Arn"]}}}
+}

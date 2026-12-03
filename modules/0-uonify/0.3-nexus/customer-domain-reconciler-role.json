@@ -1,0 +1,31 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Customer role limited to one claimed MasterERP storefront domain",
+  "Parameters": {
+    "UonifyReconcilerPrincipalArn": {"Type": "String", "AllowedPattern": "^arn:[a-z0-9-]+:iam::[0-9]{12}:role/.+$"},
+    "ExternalId": {"Type": "String", "NoEcho": true, "MinLength": 32, "MaxLength": 128},
+    "InstallationId": {"Type": "String", "AllowedPattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+    "DomainClaimId": {"Type": "String", "AllowedPattern": "^[A-Za-z0-9._:-]{1,128}$"},
+    "DomainName": {"Type": "String", "AllowedPattern": "^[a-z0-9][a-z0-9.-]{1,251}[a-z0-9]$"},
+    "HostedZoneId": {"Type": "String", "AllowedPattern": "^Z[A-Z0-9]+$"},
+    "CloudFrontDistributionId": {"Type": "String", "AllowedPattern": "^[A-Z0-9]+$"}
+  },
+  "Resources": {
+    "CustomerDomainReconcilerRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": {"Fn::Sub": "MasterERP-DomainReconciler-${InstallationId}"},
+        "MaxSessionDuration": 900,
+        "AssumeRolePolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"AWS": {"Ref": "UonifyReconcilerPrincipalArn"}}, "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"sts:ExternalId": {"Ref": "ExternalId"}}, "Bool": {"aws:SecureTransport": "true"}}}]},
+        "Policies": [{"PolicyName": "ClaimedDomainOnly", "PolicyDocument": {"Version": "2012-10-17", "Statement": [
+          {"Sid": "InspectClaimedZone", "Effect": "Allow", "Action": ["route53:GetHostedZone", "route53:ListResourceRecordSets"], "Resource": {"Fn::Sub": "arn:${AWS::Partition}:route53:::hostedzone/${HostedZoneId}"}},
+          {"Sid": "ChangeOnlyClaimedRecord", "Effect": "Allow", "Action": "route53:ChangeResourceRecordSets", "Resource": {"Fn::Sub": "arn:${AWS::Partition}:route53:::hostedzone/${HostedZoneId}"}, "Condition": {"ForAllValues:StringEquals": {"route53:ChangeResourceRecordSetsNormalizedRecordNames": [{"Ref": "DomainName"}], "route53:ChangeResourceRecordSetsRecordTypes": ["CNAME"], "route53:ChangeResourceRecordSetsActions": ["CREATE", "UPSERT", "DELETE"]}}},
+          {"Sid": "RequestOnlyClaimedCertificate", "Effect": "Allow", "Action": "acm:RequestCertificate", "Resource": "*", "Condition": {"ForAllValues:StringEquals": {"acm:DomainNames": [{"Ref": "DomainName"}]}, "StringEquals": {"aws:RequestTag/MasterERPDomainClaim": {"Ref": "DomainClaimId"}}}},
+          {"Sid": "UseOnlyClaimedCertificates", "Effect": "Allow", "Action": ["acm:DescribeCertificate", "acm:DeleteCertificate"], "Resource": {"Fn::Sub": "arn:${AWS::Partition}:acm:*:${AWS::AccountId}:certificate/*"}, "Condition": {"StringEquals": {"aws:ResourceTag/MasterERPDomainClaim": {"Ref": "DomainClaimId"}}}},
+          {"Sid": "UpdateOnlyClaimedDistribution", "Effect": "Allow", "Action": ["cloudfront:GetDistribution", "cloudfront:GetDistributionConfig", "cloudfront:UpdateDistribution"], "Resource": {"Fn::Sub": "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${CloudFrontDistributionId}"}}
+        ]}}]
+      }
+    }
+  },
+  "Outputs": {"RoleArn": {"Value": {"Fn::GetAtt": ["CustomerDomainReconcilerRole", "Arn"]}}, "DomainName": {"Value": {"Ref": "DomainName"}}, "ContractVersion": {"Value": "mastererp-domain-reconciler-v1"}}
+}
