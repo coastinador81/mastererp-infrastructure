@@ -1,0 +1,29 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: MasterERP Argos DEV CloudFront certificate
+Parameters:
+  FrontendDomainName:
+    Type: String
+    Default: argos-dev.uonify.com
+  FrontendHostedZoneId:
+    Type: String
+    Default: Z08167243FAUSDUW0Z2KP
+Resources:
+  FrontendCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref FrontendDomainName
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref FrontendDomainName
+          HostedZoneId: !Ref FrontendHostedZoneId
+      Tags:
+        - Key: Project
+          Value: MasterERP
+        - Key: Environment
+          Value: dev
+        - Key: Component
+          Value: argos-frontend
+Outputs:
+  CertificateArn:
+    Description: ARN para CloudFront; este certificado debe residir en us-east-1.
+    Value: !Ref FrontendCertificate
