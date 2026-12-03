@@ -6,6 +6,8 @@ Parameters:
   NexusArtifactKey: {Type: String}
   ExistingAdminApiId: {Type: String}
   AdminJwtAuthorizerId: {Type: String}
+  ExistingClientApiId: {Type: String}
+  StorefrontJwtAuthorizerId: {Type: String}
   DatabaseHost: {Type: String}
   DatabaseSecretArn: {Type: String}
   PrivateSubnetIds: {Type: CommaDelimitedList}
@@ -62,7 +64,7 @@ Resources:
       FunctionName: !Sub mastererp-${Environment}-nexus-authority
       Runtime: python3.12
       Architectures: [arm64]
-      Handler: authority_handler.lambda_handler
+      Handler: nexus_api.authority_handler.lambda_handler
       MemorySize: 256
       Timeout: 15
       Role: !GetAtt AuthorityRole.Arn
@@ -95,7 +97,7 @@ Resources:
       FunctionName: !Sub mastererp-${Environment}-nexus
       Runtime: python3.12
       Architectures: [arm64]
-      Handler: handler.lambda_handler
+      Handler: nexus_api.handler.lambda_handler
       MemorySize: 256
       Timeout: 25
       Role: !GetAtt ConnectorRole.Arn
@@ -110,6 +112,15 @@ Resources:
     Type: AWS::ApiGatewayV2::Integration
     Properties:
       ApiId: !Ref ExistingAdminApiId
+      IntegrationType: AWS_PROXY
+      IntegrationMethod: POST
+      IntegrationUri: !GetAtt ConnectorFunction.Arn
+      PayloadFormatVersion: '2.0'
+      TimeoutInMillis: 29000
+  StorefrontConnectorIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref ExistingClientApiId
       IntegrationType: AWS_PROXY
       IntegrationMethod: POST
       IntegrationUri: !GetAtt ConnectorFunction.Arn
@@ -170,6 +181,22 @@ Resources:
       RouteKey: 'POST /v1/nexus/webhooks/stripe'
       AuthorizationType: NONE
       Target: !Join ['/', ['integrations', !Ref ConnectorIntegration]]
+  StripeCheckoutSessionRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ExistingClientApiId
+      RouteKey: 'POST /v1/storefront/payments/stripe/sessions'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref StorefrontJwtAuthorizerId
+      Target: !Join ['/', ['integrations', !Ref StorefrontConnectorIntegration]]
+  StripeCheckoutStatusRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ExistingClientApiId
+      RouteKey: 'GET /v1/storefront/payments/stripe/orders/{order_id}'
+      AuthorizationType: JWT
+      AuthorizerId: !Ref StorefrontJwtAuthorizerId
+      Target: !Join ['/', ['integrations', !Ref StorefrontConnectorIntegration]]
   ConnectorPermission:
     Type: AWS::Lambda::Permission
     Properties:
@@ -226,6 +253,22 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceAccount: !Ref AWS::AccountId
       SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/POST/v1/nexus/webhooks/stripe'
+  StripeCheckoutSessionPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ConnectorFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingClientApiId}/$default/POST/v1/storefront/payments/stripe/sessions'
+  StripeCheckoutStatusPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ConnectorFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingClientApiId}/$default/GET/v1/storefront/payments/stripe/orders/*'
 Outputs:
   NexusFunctionArn: {Value: !GetAtt ConnectorFunction.Arn}
   NexusAuthorityFunctionArn: {Value: !GetAtt AuthorityFunction.Arn}
