@@ -444,6 +444,26 @@
         }
       }
     },
+    "StoreSelectionGetRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "RouteKey": "GET /v1/companies/{company_id}/stores/selection",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]}
+      }
+    },
+    "StoreSelectionPutRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "RouteKey": "PUT /v1/companies/{company_id}/stores/selection",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]}
+      }
+    },
     "StoresCreateRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
