@@ -13,6 +13,12 @@ Stripe público sin JWT. El webhook no queda abierto funcionalmente: la Lambda e
 `Stripe-Signature`, secreto de endpoint y ventana temporal antes de tocar la autoridad
 VPC. CloudFront enruta `/v1/nexus/*` hacia el API existente y no almacena respuestas.
 
+El mismo stack integra el conector en el API compartido del Storefront mediante dos
+rutas JWT: crear la Checkout Session y consultar el resultado de un pedido. Los IDs del
+API y del authorizer del Storefront son parámetros obligatorios; no se sustituyen por
+valores hardcodeados. Stripe debe enviar `checkout.session.completed` para cuentas
+conectadas al webhook NEXUS ya firmado.
+
 CloudFront sirve el build privado en S3 y enruta `/v1/uonify/*` a Identity API y `/v1/companies/*` a Operations API. Cognito conserva autenticación y cada API vuelve a validar tenant, empresa, módulo y permisos.
 
 Estado DEV (26-11-2026): stack `mastererp-dev-nexus-frontend` en `UPDATE_COMPLETE`, distribución `E27RZ8LDICFGJW` preservada, TLS 1.3, S3 privado y entrada HTTPS directa con HTTP 200. La CloudFront Function de redirección fue retirada mediante change set; ningún recurso restante fue reemplazado.
