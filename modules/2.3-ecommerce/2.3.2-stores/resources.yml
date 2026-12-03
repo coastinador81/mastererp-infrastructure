@@ -512,6 +512,38 @@
         }
       }
     },
+    "StoresDeleteRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "RouteKey": "DELETE /v1/companies/{company_id}/stores/{store_id}",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
+        "Target": {
+          "Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]
+        }
+      }
+    },
+    "StoreDomainsGetRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "RouteKey": "GET /v1/companies/{company_id}/stores/{store_id}/domains",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]}
+      }
+    },
+    "StoreDomainsPutRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "RouteKey": "PUT /v1/companies/{company_id}/stores/{store_id}/domains",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
+        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]}
+      }
+    },
     "StoreLogoUploadRequestRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
