@@ -1,0 +1,89 @@
+name: Provision Argos frontend DEV
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Escribe PROVISION_ARGOS_DEV para aprovisionar certificado, hosting y DNS
+        required: true
+        type: string
+      certificate_arn:
+        description: ARN de certificado existente emitido en us-east-1 que cubra argos-dev.uonify.com; vacío crea uno nuevo
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: mastererp-dev-argos-frontend-infrastructure
+  cancel-in-progress: false
+jobs:
+  provision:
+    if: inputs.confirm == 'PROVISION_ARGOS_DEV'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure authorized DEV credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-west-1
+      - name: Validate Argos templates and target account
+        run: |
+          set -euo pipefail
+          test "$(aws sts get-caller-identity --query Account --output text)" = 277352717693
+          aws cloudformation validate-template --region us-east-1 --template-body file://modules/2.5-services/2.5.5-argos/certificate.yml >/dev/null
+          aws cloudformation validate-template --region us-west-1 --template-body file://modules/2.5-services/2.5.5-argos/resources.yml >/dev/null
+      - name: Reuse or provision CloudFront certificate in us-east-1
+        env:
+          CERTIFICATE_ARN_INPUT: ${{ inputs.certificate_arn }}
+        run: |
+          set -euo pipefail
+          certificate="${CERTIFICATE_ARN_INPUT:-}"
+          certificate_created=false
+          if [ -n "$certificate" ]; then
+            test "$(cut -d: -f4 <<< "$certificate")" = us-east-1
+            aws acm describe-certificate --region us-east-1 --certificate-arn "$certificate" \
+              --query Certificate --output json | jq -e --arg domain argos-dev.uonify.com \
+              '.Status == "ISSUED" and (([.DomainName] + .SubjectAlternativeNames) | any(. == $domain or . == "*.uonify.com"))' >/dev/null
+          else
+            for candidate in $(aws acm list-certificates --region us-east-1 --certificate-statuses ISSUED \
+              --query 'CertificateSummaryList[].CertificateArn' --output text); do
+              if aws acm describe-certificate --region us-east-1 --certificate-arn "$candidate" \
+                --query Certificate --output json | jq -e --arg domain argos-dev.uonify.com \
+                '.Status == "ISSUED" and (([.DomainName] + .SubjectAlternativeNames) | any(. == $domain or . == "*.uonify.com"))' >/dev/null; then
+                certificate="$candidate"
+                break
+              fi
+            done
+            if [ -z "$certificate" ]; then
+              aws cloudformation deploy --region us-east-1 \
+                --stack-name mastererp-dev-argos-frontend-certificate \
+                --template-file modules/2.5-services/2.5.5-argos/certificate.yml \
+                --no-fail-on-empty-changeset \
+                --tags Project=MasterERP Environment=dev Component=argos-frontend
+              certificate_created=true
+              certificate=$(aws cloudformation describe-stacks --region us-east-1 \
+                --stack-name mastererp-dev-argos-frontend-certificate \
+                --query "Stacks[0].Outputs[?OutputKey=='CertificateArn'].OutputValue" --output text)
+            fi
+          fi
+          test -n "$certificate"
+          if [ "$certificate_created" = true ]; then
+            aws acm wait certificate-validated --region us-east-1 --certificate-arn "$certificate"
+          fi
+          echo "CERTIFICATE_ARN=$certificate" >> "$GITHUB_ENV"
+      - name: Provision private hosting and declare DNS
+        run: |
+          set -euo pipefail
+          aws cloudformation deploy --region us-west-1 \
+            --stack-name mastererp-dev-argos-frontend \
+            --template-file modules/2.5-services/2.5.5-argos/resources.yml \
+            --parameter-overrides FrontendCertificateArn="$CERTIFICATE_ARN" \
+            --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset \
+            --tags Project=MasterERP Environment=dev Component=argos-frontend
+      - name: Report publication targets
+        run: |
+          aws cloudformation describe-stacks --region us-west-1 \
+            --stack-name mastererp-dev-argos-frontend \
+            --query "Stacks[0].Outputs" --output table
