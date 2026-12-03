@@ -56,6 +56,21 @@ class SignerTests(TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn('x-mastererp-tenant-id', headers)
 
+    def test_storefront_verification_uses_only_the_fixed_host_probe(self):
+        message = self.message(path='/v1/storefront-domains/salascorreia.pt/verify')
+        with patch.object(signer, 'storefront_ready', return_value=True) as ready, \
+             patch.object(signer, 'credentials', side_effect=AssertionError('must not sign')):
+            status, body = signer.signed_request(message)
+        self.assertEqual((status, body), (200, {'active': True}))
+        ready.assert_called_once_with('salascorreia.pt', message['tenant_id'])
+
+    def test_storefront_verification_rejects_invalid_domains_before_network(self):
+        message = self.message(path='/v1/storefront-domains/localhost/verify')
+        with patch.object(signer, 'storefront_ready', side_effect=AssertionError('must not probe')), \
+             patch.object(signer, 'credentials', side_effect=AssertionError('must not sign')):
+            status, body = signer.signed_request(message)
+        self.assertEqual((status, body['code']), (403, 'route_denied'))
+
     def test_owner_assignment_is_signed_with_tenant_context(self):
         captured = {}
         tenant_id = str(uuid4())

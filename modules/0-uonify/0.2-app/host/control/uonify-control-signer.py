@@ -9,21 +9,24 @@ import re
 import socketserver
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 SOCKET = '/run/uonify-control/control.sock'
 ENDPOINT = 'https://qx8nmypdhi.execute-api.us-west-1.amazonaws.com'
+STOREFRONT_ENDPOINT = 'https://btqqku792c.execute-api.us-west-1.amazonaws.com'
 REGION = 'us-west-1'
 SERVICE = 'execute-api'
 COGNITO_SERVICE = 'cognito-idp'
 COGNITO_POOL = 'us-west-1_oCn3VipDO'
 COGNITO_ISSUER = f'https://cognito-idp.{REGION}.amazonaws.com/{COGNITO_POOL}'
 UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
+DOMAIN = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+'
 ROUTES = tuple(re.compile(value) for value in (
     r'POST /v1/tenants', r'POST /v1/installations', rf'GET /v1/installations/{UUID}',
     rf'PUT /v1/tenants/{UUID}/owner',
     rf'POST /v1/installations/{UUID}/assessments', rf'POST /v1/assessments/{UUID}/decision',
     rf'POST /v1/installations/{UUID}/plans', rf'POST /v1/deployment-plans/{UUID}/decision',
+    rf'GET /v1/storefront-domains/{DOMAIN}/verify',
 ))
 
 
@@ -97,6 +100,19 @@ def confirmed_owner(email, credentials_value):
     return {'issuer': COGNITO_ISSUER, 'subject': attributes['sub'], 'email': email}
 
 
+def storefront_ready(domain, tenant):
+    """Probe the fixed Storefront API from the host; Docker never receives network access."""
+    query = urlencode({'domain': domain, 'limit': 1})
+    request = urllib.request.Request(
+        f'{STOREFRONT_ENDPOINT}/v1/storefront/catalog?{query}', method='GET',
+        headers={'Accept': 'application/json', 'X-Tenant-Id': tenant})
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status == 200
+    except urllib.error.HTTPError:
+        return False
+
+
 def signed_request(message):
     method, path = message.get('method'), message.get('path')
     if not isinstance(method, str) or not isinstance(path, str) or not any(
@@ -106,6 +122,9 @@ def signed_request(message):
     customer_creation = method == 'POST' and path == '/v1/tenants'
     if (not customer_creation and not re.fullmatch(UUID, tenant)) or not re.fullmatch(UUID, admin):
         return 400, {'code': 'invalid_context', 'error': 'Invalid control context'}
+    storefront_match = re.fullmatch(rf'/v1/storefront-domains/({DOMAIN})/verify', path)
+    if method == 'GET' and storefront_match:
+        return 200, {'active': storefront_ready(storefront_match.group(1), tenant)}
     body_value = message.get('body')
     credentials_value = credentials()
     if method == 'PUT' and path.endswith('/owner'):
