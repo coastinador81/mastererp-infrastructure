@@ -1,0 +1,191 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: GitHub OIDC and CloudFormation execution roles for Argos DEV provisioning
+Resources:
+  ArgosCloudFormationExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: mastererp-dev-argos-cfn-role
+      Description: CloudFormation execution role scoped to Argos DEV frontend resources
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: '277352717693'
+              ArnLike:
+                aws:SourceArn: arn:aws:cloudformation:*:277352717693:stack/mastererp-dev-argos-frontend*/*
+      Policies:
+        - PolicyName: manage-argos-frontend-only
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: RequestArgosCertificate
+                Effect: Allow
+                Action: acm:RequestCertificate
+                Resource: '*'
+              - Sid: ManageArgosCertificate
+                Effect: Allow
+                Action:
+                  - acm:DeleteCertificate
+                  - acm:DescribeCertificate
+                  - acm:AddTagsToCertificate
+                  - acm:RemoveTagsFromCertificate
+                Resource: arn:aws:acm:us-east-1:277352717693:certificate/*
+              - Sid: ManageArgosDnsValidationAndAlias
+                Effect: Allow
+                Action:
+                  - route53:ChangeResourceRecordSets
+                  - route53:GetHostedZone
+                  - route53:ListResourceRecordSets
+                Resource: arn:aws:route53:::hostedzone/Z08167243FAUSDUW0Z2KP
+              - Sid: ReadDnsChangeStatus
+                Effect: Allow
+                Action: route53:GetChange
+                Resource: arn:aws:route53:::change/*
+              - Sid: ManageArgosBucket
+                Effect: Allow
+                Action:
+                  - s3:GetBucketLocation
+                  - s3:GetBucketTagging
+                  - s3:PutBucketTagging
+                  - s3:GetBucketPublicAccessBlock
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:GetBucketOwnershipControls
+                  - s3:PutBucketOwnershipControls
+                  - s3:GetEncryptionConfiguration
+                  - s3:PutEncryptionConfiguration
+                  - s3:GetBucketVersioning
+                  - s3:PutBucketVersioning
+                  - s3:GetBucketPolicy
+                  - s3:PutBucketPolicy
+                  - s3:DeleteBucketPolicy
+                  - s3:ListBucket
+                Resource: arn:aws:s3:::mastererp-dev-argos-web-277352717693-us-west-1
+              - Sid: CreateArgosBucket
+                Effect: Allow
+                Action:
+                  - s3:CreateBucket
+                  - s3:DeleteBucket
+                Resource: arn:aws:s3:::mastererp-dev-argos-web-277352717693-us-west-1
+              - Sid: CreateArgosCloudFrontDistribution
+                Effect: Allow
+                Action: cloudfront:CreateDistribution
+                Resource: '*'
+              - Sid: ManageArgosCloudFrontDistributions
+                Effect: Allow
+                Action:
+                  - cloudfront:GetDistribution
+                  - cloudfront:UpdateDistribution
+                  - cloudfront:DeleteDistribution
+                  - cloudfront:TagResource
+                  - cloudfront:UntagResource
+                  - cloudfront:ListTagsForResource
+                Resource: arn:aws:cloudfront::277352717693:distribution/*
+              - Sid: CreateArgosOriginAccessControl
+                Effect: Allow
+                Action: cloudfront:CreateOriginAccessControl
+                Resource: '*'
+              - Sid: ManageArgosOriginAccessControls
+                Effect: Allow
+                Action:
+                  - cloudfront:GetOriginAccessControl
+                  - cloudfront:UpdateOriginAccessControl
+                  - cloudfront:DeleteOriginAccessControl
+                  - cloudfront:TagResource
+                  - cloudfront:UntagResource
+                  - cloudfront:ListTagsForResource
+                Resource: arn:aws:cloudfront::277352717693:origin-access-control/*
+              - Sid: ManageArgosPublisherRole
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:TagRole
+                  - iam:UntagRole
+                Resource: arn:aws:iam::277352717693:role/mastererp-dev-argos-frontend-github-role
+  ArgosGitHubProvisionerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: mastererp-dev-argos-provisioner-github-role
+      Description: GitHub Actions role to deploy only the Argos DEV CloudFormation stacks
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: arn:aws:iam::277352717693:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:eticayservicios@144081289/mastererp-infrastructure@1434968384:ref:refs/heads/dev
+      Policies:
+        - PolicyName: deploy-argos-stacks-only
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: OperateArgosCertificateStack
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ListChangeSets
+                  - cloudformation:ListStackResources
+                  - cloudformation:TagResource
+                  - cloudformation:UntagResource
+                Resource: arn:aws:cloudformation:us-east-1:277352717693:stack/mastererp-dev-argos-frontend-certificate/*
+              - Sid: OperateArgosHostingStack
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ListChangeSets
+                  - cloudformation:ListStackResources
+                  - cloudformation:TagResource
+                  - cloudformation:UntagResource
+                Resource: arn:aws:cloudformation:us-west-1:277352717693:stack/mastererp-dev-argos-frontend/*
+              - Sid: PassArgosExecutionRoleToCloudFormation
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: arn:aws:iam::277352717693:role/mastererp-dev-argos-cfn-role
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+              - Sid: ValidateOptionalCertificateArn
+                Effect: Allow
+                Action: acm:DescribeCertificate
+                Resource: arn:aws:acm:us-east-1:277352717693:certificate/*
+Outputs:
+  GitHubProvisionerRoleArn:
+    Value: !GetAtt ArgosGitHubProvisionerRole.Arn
+  CloudFormationExecutionRoleArn:
+    Value: !GetAtt ArgosCloudFormationExecutionRole.Arn
