@@ -39,23 +39,36 @@ jobs:
         run: |
           set -euo pipefail
           certificate="${CERTIFICATE_ARN_INPUT:-}"
+          certificate_created=false
           if [ -n "$certificate" ]; then
             test "$(cut -d: -f4 <<< "$certificate")" = us-east-1
             aws acm describe-certificate --region us-east-1 --certificate-arn "$certificate" \
               --query Certificate --output json | jq -e --arg domain argos-dev.uonify.com \
               '.Status == "ISSUED" and (([.DomainName] + .SubjectAlternativeNames) | any(. == $domain or . == "*.uonify.com"))' >/dev/null
           else
-            aws cloudformation deploy --region us-east-1 \
-              --stack-name mastererp-dev-argos-frontend-certificate \
-              --template-file modules/2.5-services/2.5.5-argos/certificate.yml \
-              --no-fail-on-empty-changeset \
-              --tags Project=MasterERP Environment=dev Component=argos-frontend
-            certificate=$(aws cloudformation describe-stacks --region us-east-1 \
-              --stack-name mastererp-dev-argos-frontend-certificate \
-              --query "Stacks[0].Outputs[?OutputKey=='CertificateArn'].OutputValue" --output text)
+            for candidate in $(aws acm list-certificates --region us-east-1 --certificate-statuses ISSUED \
+              --query 'CertificateSummaryList[].CertificateArn' --output text); do
+              if aws acm describe-certificate --region us-east-1 --certificate-arn "$candidate" \
+                --query Certificate --output json | jq -e --arg domain argos-dev.uonify.com \
+                '.Status == "ISSUED" and (([.DomainName] + .SubjectAlternativeNames) | any(. == $domain or . == "*.uonify.com"))' >/dev/null; then
+                certificate="$candidate"
+                break
+              fi
+            done
+            if [ -z "$certificate" ]; then
+              aws cloudformation deploy --region us-east-1 \
+                --stack-name mastererp-dev-argos-frontend-certificate \
+                --template-file modules/2.5-services/2.5.5-argos/certificate.yml \
+                --no-fail-on-empty-changeset \
+                --tags Project=MasterERP Environment=dev Component=argos-frontend
+              certificate_created=true
+              certificate=$(aws cloudformation describe-stacks --region us-east-1 \
+                --stack-name mastererp-dev-argos-frontend-certificate \
+                --query "Stacks[0].Outputs[?OutputKey=='CertificateArn'].OutputValue" --output text)
+            fi
           fi
           test -n "$certificate"
-          if [ -z "${CERTIFICATE_ARN_INPUT:-}" ]; then
+          if [ "$certificate_created" = true ]; then
             aws acm wait certificate-validated --region us-east-1 --certificate-arn "$certificate"
           fi
           echo "CERTIFICATE_ARN=$certificate" >> "$GITHUB_ENV"
