@@ -40,6 +40,8 @@ Según la decisión de hosting del dueño del 07-11-2026 (D-DEV-HOSTING-20261107
 | Certificados | ACM de `dev.uonify.com` en E4N1: su ARN se anota aquí tras comprobarlo en vivo. Let's Encrypt de `origin-dev.uonify.com` en el host: DNS-01, `certbot.timer`, vence el 05-02-2027 | us-east-1 y host | ACM, sin plantilla; Let's Encrypt, script |
 | Cliente OAuth | «Uonify · DEV» de Google, en Testing; vuelta `https://dev.uonify.com/api/auth/google/callback`; su JSON solo está en SSM | Google Cloud | A mano (consola) |
 
+Cambio de dominio (09-12-2026, decisión del dueño): la app de DEV pasa a `ai-dev.uonify.com` y `dev.uonify.com` quedará para la web pública. Mientras dura el paso, E4N1 sirve los dos nombres; el backend arranca con `UONIFY_ORIGIN=https://ai-dev.uonify.com` (compose) y el cliente OAuth de Google, Amazon y Cognito llevan las URI de los dos dominios hasta retirar las de dev.
+
 Estado de la puerta: pide credenciales en la app, `/api/*`, la voz y, desde el 08-11-2026, también en «/» (`ROOT_PUBLIC = false` en `gate-default.js`); `/web/…`, `/privacidad` (sin el JS de la app) y `/api/health` responden sin ellas. Lo comprueba `deploy_edge.mjs verify` (platform), con 12 pruebas sin credenciales: el 08-11 dio 12/12.
 
 ⚠ Riesgo aceptado por el dueño el 08-11-2026: cualquier administrador de la cuenta compartida puede descifrar los secretos y las copias y abrir un shell de root por SSM. La base de DEV empezó vacía y con claves nuevas; desde el 08-11 guarda la cuenta del dueño y sus tokens de Google, cifrados con `encryption-key`. La aceptación cubre solo su cuenta: en DEV no se conectan cuentas de clientes, y cualquier otra cuenta necesita su OK.
