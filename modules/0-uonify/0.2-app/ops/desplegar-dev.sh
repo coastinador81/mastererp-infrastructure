@@ -51,11 +51,21 @@ json() {  # FICHERO CLAVE: el valor de una clave de primer nivel de un JSON, tal
   python3 -I -c 'import json, sys; v = json.load(open(sys.argv[1])).get(sys.argv[2]); sys.stdout.write("" if v is None else str(v))' "$1" "$2"
 }
 
+VERSIONES_CI="$SALIDA/versiones-ssm.txt"
 asegurar() {  # NOMBRE FICHERO: el documento de SSM igual que el de git
   local version
   if aws ssm get-document --name "$1" --document-format YAML --output json >"$SALIDA/$1.actual.json" 2>/dev/null; then
     json "$SALIDA/$1.actual.json" Content >"$SALIDA/$1.actual.yml"
-    if cmp -s "$SALIDA/$1.actual.yml" "$2"; then di "  $1: igual que git"; return 0; fi
+    if cmp -s "$SALIDA/$1.actual.yml" "$2"; then
+      if [[ ${UONIFY_SSM_EXISTING_ONLY:-0} == 1 ]]; then
+        version=$(json "$SALIDA/$1.actual.json" DocumentVersion)
+        [[ "$version" =~ ^[0-9]+$ ]] || para "no se pudo fijar la versión publicada de $1"
+        printf '%s %s\n' "$1" "$version" >> "$VERSIONES_CI"
+      fi
+      di "  $1: igual que git"
+      return 0
+    fi
+    [[ ${UONIFY_SSM_EXISTING_ONLY:-0} != 1 ]] || para "$1 difiere del documento validado en git"
     if ! version=$(aws ssm update-document --name "$1" --document-format YAML --content "file://$2" \
         --document-version '$LATEST' --query DocumentDescription.DocumentVersion --output text 2>"$SALIDA/$1.error"); then
       grep -q DuplicateDocumentContent "$SALIDA/$1.error" || { cat "$SALIDA/$1.error" >&2; para "no se pudo poner al día $1"; }
@@ -64,6 +74,7 @@ asegurar() {  # NOMBRE FICHERO: el documento de SSM igual que el de git
     aws ssm update-document-default-version --name "$1" --document-version "$version" >/dev/null
     di "  $1: puesto al día (versión $version)"
   else
+    [[ ${UONIFY_SSM_EXISTING_ONLY:-0} != 1 ]] || para "$1 no está disponible en SSM"
     aws ssm create-document --name "$1" --document-type Command --document-format YAML --content "file://$2" >/dev/null
     di "  $1: creado"
   fi
@@ -75,8 +86,12 @@ asegurar() {  # NOMBRE FICHERO: el documento de SSM igual que el de git
 }
 
 correr() {  # DOCUMENTO PARÁMETROS NOMBRE: lanza el documento, espera y deja su salida en $SALIDA/NOMBRE.txt
-  local id estado=Pending
-  id=$(aws ssm send-command --instance-ids "$INSTANCIA" --document-name "$1" --document-version '$DEFAULT' \
+  local id estado=Pending version='$DEFAULT'
+  if [[ ${UONIFY_SSM_EXISTING_ONLY:-0} == 1 ]]; then
+    version=$(awk -v nombre="$1" '$1 == nombre {print $2}' "$VERSIONES_CI")
+    [[ "$version" =~ ^[0-9]+$ ]] || para "$1 no se comprobó antes de ejecutarlo"
+  fi
+  id=$(aws ssm send-command --instance-ids "$INSTANCIA" --document-name "$1" --document-version "$version" \
     --parameters "$2" --comment "uonify $3" --query Command.CommandId --output text)
   for _ in $(seq 1 480); do  # hasta 40 min; desplegar-v1 tiene su propio plazo de 30
     sleep 5
@@ -95,6 +110,7 @@ valor() {  # NOMBRE ELEMENTO CLAVE: de la línea «OK <elemento> … CLAVE=valor
     print substr($i, length(k) + 1); exit } }' "$SALIDA/$1.txt"
 }
 
+if [[ ${UONIFY_SSM_EXISTING_ONLY:-0} == 1 ]]; then : > "$VERSIONES_CI"; fi
 di "1/4 · Documentos de SSM"
 asegurar "$COMPROBAR" "$AQUI/ssm/$COMPROBAR.yml"
 case $MODO in
