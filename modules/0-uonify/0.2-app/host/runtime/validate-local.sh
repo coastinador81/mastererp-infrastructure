@@ -268,10 +268,10 @@ up() { # one request through nginx with the gate header; prints what curl prints
 }
 seen=$(up -H 'X-Forwarded-For: 198.51.100.7, 203.0.113.9' -H 'X-Forwarded-Proto: http' \
     -H 'Authorization: Basic Zm9vOmJhcg==' -H 'Forwarded: for=192.0.2.1' -H 'X-Forwarded-Host: evil.example' \
-    -H 'X-Real-IP: 192.0.2.2' -H 'Host: anything.example' -H 'Origin: https://dev.uonify.com' \
+    -H 'X-Real-IP: 192.0.2.2' -H 'Host: anything.example' -H 'Origin: https://ai-dev.uonify.com' \
     -H 'Cookie: uonify_session=abc' 'https://127.0.0.1:8443/api/auth/session?a=1&b=2')
 check "plain request as the api sees it" \
-    "GET|/api/auth/session?a=1&b=2|api|203.0.113.9|https|close|-|-|-|-|-|-|-|https://dev.uonify.com|uonify_session=abc" \
+    "GET|/api/auth/session?a=1&b=2|api|203.0.113.9|https|close|-|-|-|-|-|-|-|https://ai-dev.uonify.com|uonify_session=abc" \
     "$(printf '%s' "$seen" | python3 -I -c '
 import json, sys
 d = json.load(sys.stdin); h = d["headers"]
@@ -279,10 +279,10 @@ keys = ["host", "x-forwarded-for", "x-forwarded-proto", "connection", "upgrade",
         "x-origin-verify", "forwarded", "x-forwarded-host", "x-forwarded-port", "x-real-ip", "origin", "cookie"]
 print("|".join([d["method"], d["path"]] + [h.get(k, "-") for k in keys]))')"
 seen=$(up -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
-    -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Origin: https://dev.uonify.com' \
+    -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Origin: https://ai-dev.uonify.com' \
     -H 'Authorization: Basic Zm9vOmJhcg==' https://127.0.0.1:8443/api/uony/live)
 check "voice WebSocket handshake as the api sees it" \
-    "/api/uony/live|websocket|upgrade|dGhlIHNhbXBsZSBub25jZQ==|13|https://dev.uonify.com|-" \
+    "/api/uony/live|websocket|upgrade|dGhlIHNhbXBsZSBub25jZQ==|13|https://ai-dev.uonify.com|-" \
     "$(printf '%s' "$seen" | python3 -I -c '
 import json, sys
 d = json.load(sys.stdin); h = d["headers"]
@@ -294,7 +294,7 @@ check "1 MiB POST body reaches the api with Content-Length" "POST|1048576|104857
 import json, sys
 d = json.load(sys.stdin)
 print("|".join([d["method"], d["headers"].get("content-length", "-"), str(d["body_len"])]))')"
-check "framework redirect rewritten to the public origin" "307|https://dev.uonify.com/api/target" \
+check "framework redirect rewritten to the public origin" "307|https://ai-dev.uonify.com/api/target" \
     "$(up -o /dev/null -w '%{http_code}|%{redirect_url}' https://127.0.0.1:8443/api/redirect-test)"
 check "upstream Server header hidden" "nginx" \
     "$(up -o /dev/null -D - https://127.0.0.1:8443/api/x | tr -d '\r' | awk -F': ' 'tolower($1)=="server"{print $2}')"

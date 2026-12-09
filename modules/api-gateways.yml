@@ -96,6 +96,7 @@
           ],
           "AllowOrigins": [
             "https://admin.dev.mastererp.local",
+            "https://ai-dev.uonify.com",
             "https://app-dev.uonify.com",
             "https://dev.uonify.com",
             "https://inventario-dev.uonify.com",

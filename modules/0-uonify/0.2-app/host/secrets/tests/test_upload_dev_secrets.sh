@@ -23,14 +23,14 @@ printf 'pk_test_FAKEpublishable0123456789abcdef\n' >"$RUN/local/stripe-test-publ
 DEV_ID=210987654321-zyxwvutsrqponmlkjihgfedcba543210.apps.googleusercontent.com
 LOCAL_ID=123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com
 cat >"$RUN/oauth-dev.json" <<EOF
-{"web":{"client_id":"$DEV_ID","project_id":"fake","client_secret":"GOCSPX-FAKEdevSECRETvalue123","redirect_uris":["https://dev.uonify.com/api/auth/google/callback"],"javascript_origins":["https://dev.uonify.com"]}}
+{"web":{"client_id":"$DEV_ID","project_id":"fake","client_secret":"GOCSPX-FAKEdevSECRETvalue123","redirect_uris":["https://ai-dev.uonify.com/api/auth/google/callback"],"javascript_origins":["https://ai-dev.uonify.com"]}}
 EOF
 cat >"$RUN/oauth-local.json" <<EOF
 {"web":{"client_id":"$LOCAL_ID","client_secret":"GOCSPX-FAKElocalSECRETvalue1","redirect_uris":["http://127.0.0.1:5173/api/auth/google/callback"],"javascript_origins":["http://127.0.0.1:5173"]}}
 EOF
 cp "$RUN/oauth-local.json" "$RUN/local/google-oauth.json"
 cat >"$RUN/oauth-nocallback.json" <<'EOF'
-{"web":{"client_id":"777777777777-nocallbackclient.apps.googleusercontent.com","client_secret":"GOCSPX-FAKEnocallback1","redirect_uris":["https://staging.example.test/api/auth/google/callback"],"javascript_origins":["https://dev.uonify.com"]}}
+{"web":{"client_id":"777777777777-nocallbackclient.apps.googleusercontent.com","client_secret":"GOCSPX-FAKEnocallback1","redirect_uris":["https://staging.example.test/api/auth/google/callback"],"javascript_origins":["https://ai-dev.uonify.com"]}}
 EOF
 printf '{"userIds":["11111111-2222-3333-4444-555555555555"]}' >"$RUN/adk.json"
 COMMON="--local-dir $RUN/local --oauth-json $RUN/oauth-dev.json"
@@ -128,8 +128,8 @@ check "JSON del cliente local + --skip-oauth-uri-check: rechazado" '[ "$(cat $RU
 python3 -I - "$RUN/oauth-local.json" "$RUN/oauth-local-plus-dev.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
-d['web']['redirect_uris'].append('https://dev.uonify.com/api/auth/google/callback')
-d['web']['javascript_origins'].append('https://dev.uonify.com')
+d['web']['redirect_uris'].append('https://ai-dev.uonify.com/api/auth/google/callback')
+d['web']['javascript_origins'].append('https://ai-dev.uonify.com')
 json.dump(d, open(sys.argv[2], 'w'))
 PY
 oauth_run --local-dir "$RUN/local" --oauth-json "$RUN/oauth-local-plus-dev.json" --only google-oauth.json --force --apply --yes
@@ -140,7 +140,7 @@ EOF
 oauth_run --local-dir "$RUN/local" --oauth-json "$RUN/oauth-other-local.json" --only google-oauth.json --force --skip-oauth-uri-check --apply --yes
 check "otro cliente con TODAS las URI locales + skip: rechazado" '[ "$(cat $RUN/rc)" != 0 ] && grep -q "todas sus URI de vuelta son locales" $RUN/out.txt'
 cat >"$RUN/oauth-dev-nouri.json" <<EOF
-{"web":{"client_id":"$DEV_ID","client_secret":"GOCSPX-FAKEdevSECRETvalue123","javascript_origins":["https://dev.uonify.com"]}}
+{"web":{"client_id":"$DEV_ID","client_secret":"GOCSPX-FAKEdevSECRETvalue123","javascript_origins":["https://ai-dev.uonify.com"]}}
 EOF
 oauth_run --local-dir "$RUN/local" --oauth-json "$RUN/oauth-dev-nouri.json" --only google-oauth.json --force --skip-oauth-uri-check
 check "cliente NUEVO sin URI en el JSON + skip (la añadió después): pasa con aviso" '[ "$(cat $RUN/rc)" = 0 ] && grep -q "comprobación saltada" $RUN/out.txt && grep -q "OK    google-oauth.json" $RUN/out.txt'

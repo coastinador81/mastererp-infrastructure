@@ -1,5 +1,5 @@
 # Uonify DEV runtime on the EC2 host of stack uonify-dev-backend (eu-west-1). It serves
-# https://dev.uonify.com/api/* (and the voice WebSocket) behind CloudFront, origin
+# https://ai-dev.uonify.com/api/* (and the voice WebSocket) behind CloudFront, origin
 # origin-dev.uonify.com. Decision D-DEV-HOSTING-20261107. Database starts EMPTY.
 #
 # Install (host bootstrap): this folder WITHOUT validate-local.sh (workstation only) goes to the
@@ -119,7 +119,7 @@ x-backend: &backend
 # Variables of every backend process. UONIFY_ORIGIN is the only value the sealed overlay accepts
 # besides the local one; the overlay forces the admin simple login off on this origin anyway.
 x-env-common: &env-common
-  UONIFY_ORIGIN: https://dev.uonify.com
+  UONIFY_ORIGIN: https://ai-dev.uonify.com
   UONIFY_STOREFRONT_API_URL: https://btqqku792c.execute-api.us-west-1.amazonaws.com
   UONIFY_ADMIN_EMAIL_TRANSPORT: ses
   UONIFY_ADMIN_EMAIL_FROM: Uonify <acceso-dev@uonify.com>

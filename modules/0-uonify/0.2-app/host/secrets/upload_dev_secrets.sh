@@ -54,7 +54,7 @@ readonly KMS_ALIAS=alias/uonify-dev
 readonly RUN_PREFIX=/uonify/dev/run
 readonly EDGE_PARAM=/uonify/dev/edge/origin-verify
 readonly EMPTY_MARKER=__UONIFY_EMPTY_FILE__
-readonly DEV_CALLBACK=https://dev.uonify.com/api/auth/google/callback
+readonly DEV_CALLBACK=https://ai-dev.uonify.com/api/auth/google/callback
 
 case $- in *x*) echo "ERROR: xtrace (set -x) activo; desactívalo: podría mostrar valores." >&2; exit 2 ;; esac
 
@@ -136,7 +136,7 @@ VALIDATE_PY='
 import json, os, re, sys, uuid
 from urllib.parse import urlsplit
 kind, name, path, skip_uri, local_oauth = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1", sys.argv[5]
-callback = "https://dev.uonify.com/api/auth/google/callback"
+callback = "https://ai-dev.uonify.com/api/auth/google/callback"
 # Las listas piloto que lee pilot_users() de app/settings.py (igual en api, clips y conv). Una lista que
 # no cumpla sus reglas hace que la API y los workers NO arranquen (RuntimeError en load_settings).
 PILOT_LISTS = {"adk-pilot-users.json", "material-adk-pilot-users.json", "live-pilot-users.json",
@@ -232,8 +232,8 @@ if kind == "oauth":
         else: fail("redirect_uris no incluye " + callback + ": ¿es el JSON del cliente NUEVO de DEV? (--skip-oauth-uri-check si añadiste la URI después de descargarlo)")
     if any(is_local(u) for u in uris + origins):
         warn("incluye URIs locales además de las de DEV: confirma que es el cliente NUEVO de DEV")
-    if "https://dev.uonify.com" not in origins:
-        warn("javascript_origins no incluye https://dev.uonify.com")
+    if "https://ai-dev.uonify.com" not in origins:
+        warn("javascript_origins no incluye https://ai-dev.uonify.com")
 elif kind == "stripe-secret":
     if not (value.startswith(("sk_test_", "rk_test_")) and re.fullmatch(r"[A-Za-z0-9_]{16,512}", value)):
         fail("se esperaba una clave de PRUEBAS de Stripe (sk_test_ o rk_test_)")
