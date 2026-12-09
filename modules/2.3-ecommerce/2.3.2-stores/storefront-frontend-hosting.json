@@ -51,7 +51,12 @@
             {
               "AllowedHeaders": ["*"],
               "AllowedMethods": ["POST"],
-              "AllowedOrigins": [{"Fn::Sub": "https://${FrontendDomainName}"}, "http://localhost:8081"],
+              "AllowedOrigins": [
+                {"Fn::Sub": "https://${FrontendDomainName}"},
+                "http://localhost:8081",
+                "https://dev.uonify.com",
+                "https://ai-dev.uonify.com"
+              ],
               "ExposedHeaders": ["ETag"],
               "MaxAge": 300
             }
