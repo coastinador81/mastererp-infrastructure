@@ -1,0 +1,84 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Rol OIDC para publicar dev.uonify.com desde el entorno aprobado de Platform.
+Rules:
+  OnlyUonifyDev:
+    Assertions:
+      - Assert: !And
+          - !Equals [!Ref 'AWS::AccountId', '277352717693']
+          - !Equals [!Ref 'AWS::Region', eu-west-1]
+        AssertDescription: Solo opera en la cuenta DEV y en eu-west-1.
+Parameters:
+  ReleaseSubject:
+    Type: String
+    AllowedPattern: '^repo:eticayservicios(@144081289)?/mastererp-platform(@1434968316)?:environment:uonify-dev-release$'
+    Description: Claim sub exacto del entorno uonify-dev-release según la configuración OIDC del repositorio.
+  GateKeyValueStoreArn:
+    Type: String
+    AllowedPattern: 'arn:aws:cloudfront::277352717693:key-value-store/[0-9a-f-]+'
+    Description: ARN del KVS existente de dev.uonify.com.
+Resources:
+  ReleaseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: uonify-dev-release-github
+      MaxSessionDuration: 7200
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:actor_id: '201381683'
+                token.actions.githubusercontent.com:sub: !Ref ReleaseSubject
+                token.actions.githubusercontent.com:repository_id: '1434968316'
+                token.actions.githubusercontent.com:repository_owner_id: '144081289'
+                token.actions.githubusercontent.com:job_workflow_ref: eticayservicios/mastererp-platform/.github/workflows/release-uonify-dev.yml@refs/heads/dev
+      Policies:
+        - PolicyName: release-dev-uonify
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: arn:aws:s3:::uonify-dev-web-277352717693
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: arn:aws:s3:::uonify-dev-web-277352717693/*
+              - Effect: Allow
+                Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation]
+                Resource: arn:aws:cloudfront::277352717693:distribution/E4N1UCPZZ2F0
+              - Effect: Allow
+                Action: [cloudfront:DescribeFunction, cloudfront:GetFunction, cloudfront:UpdateFunction, cloudfront:TestFunction, cloudfront:PublishFunction]
+                Resource:
+                  - arn:aws:cloudfront::277352717693:function/uonify-dev-gate-default
+                  - arn:aws:cloudfront::277352717693:function/uonify-dev-gate-api
+              - Effect: Allow
+                Action: [cloudfront:DescribeKeyValueStore, cloudfront-keyvaluestore:ListKeys]
+                Resource: !Ref GateKeyValueStoreArn
+              - Effect: Allow
+                Action: ecr:DescribeImages
+                Resource: arn:aws:ecr:eu-west-1:277352717693:repository/uonify-dev/api
+              - Effect: Allow
+                Action: ssm:GetDocument
+                Resource:
+                  - arn:aws:ssm:eu-west-1:277352717693:document/uonify-dev-comprobar-v1
+                  - arn:aws:ssm:eu-west-1:277352717693:document/uonify-dev-desplegar-v1
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - arn:aws:ssm:eu-west-1:277352717693:document/uonify-dev-comprobar-v1
+                  - arn:aws:ssm:eu-west-1:277352717693:document/uonify-dev-desplegar-v1
+                  - arn:aws:ec2:eu-west-1:277352717693:instance/i-0c7e4e7041a7cfc7e
+              - Effect: Allow
+                Action: ssm:GetCommandInvocation
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: eu-west-1
+Outputs:
+  ReleaseRoleArn:
+    Value: !GetAtt ReleaseRole.Arn
