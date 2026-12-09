@@ -19,7 +19,10 @@ Resources:
       BucketEncryption: {ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]}
       CorsConfiguration:
         CorsRules:
-          - AllowedOrigins: [!Sub 'https://${FrontendDomainName}']
+          - AllowedOrigins:
+              - !Sub 'https://${FrontendDomainName}'
+              - https://dev.uonify.com
+              - https://ai-dev.uonify.com
             AllowedMethods: [POST]
             AllowedHeaders: ['*']
             MaxAge: 300
