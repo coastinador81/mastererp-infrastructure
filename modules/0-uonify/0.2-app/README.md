@@ -28,7 +28,7 @@ Según la decisión de hosting del dueño del 07-11-2026 (D-DEV-HOSTING-20261107
 | EC2 | `i-0c7e4e7041a7cfc7e`: t4g.medium, arm64, Ubuntu 24.04; sin SSH ni par de claves, solo SSM; IMDSv2 | eu-west-1 | Código (stack) |
 | Red y disco | VPC `10.77.0.0/16`; entrada 443 solo desde CloudFront (`pl-4fa04526`); disco de datos de 30 GiB cifrado; IP elástica (salida `ElasticIp`) | eu-west-1 | Código (stack) |
 | Cifrado, copias y logs | KMS `alias/uonify-dev`; DLM diario a las 03:00 UTC con 7 copias; bucket `uonify-dev-backups-277352717693-eu-west-1`; logs `/uonify/dev/{api,workers,nginx}`, 30 días | eu-west-1 | Código (stack) |
-| Servicios del host | Compose `uonify-dev`: db (Postgres 17), redis, mailpit, api, conversation-, materials-, billing- y clips-worker (perfil `armed`: armado, sin tarifa) y nginx | eu-west-1 | Código: `host/runtime/`, instalado con `host/bootstrap/` por SSM |
+| Servicios del host | Compose `uonify-dev`: db (Postgres 17), redis, mailpit, api, conversation-, materials-, billing- y clips-worker (perfil `armed`: armado, sin tarifa), amazon-gateway (retorno OAuth de Amazon, desde el 10-12-2026) y nginx | eu-west-1 | Código: `host/runtime/`, instalado con `host/bootstrap/` por SSM |
 | CloudFront | `E4N1UCPZZ2F0`, alias `dev.uonify.com`: web desde S3 y `/api/*` (voz incluida, sin caché) hacia el origen `uonify-dev-origin` | Global | A mano, sin stack; se cambia con `deploy_edge.mjs` (platform) |
 | Puerta | Funciones `uonify-dev-gate-default` y `uonify-dev-gate-api` (usuario y contraseña, cookie firmada); KVS `uonify-dev-gate`, cuyos valores solo están en el KVS | Global | Código en platform `frontend/modules/0-uonify/0.2-app/edge/`, publicado con su `deploy_edge.mjs`; los valores, el dueño |
 | Cabeceras | Política `uonify-dev-security-headers`: HSTS de 1 año sin subdominios, nosniff, sin marcos y noindex | Global | Script (`deploy_edge.mjs`, platform) |
@@ -45,6 +45,12 @@ Cambio de dominio (09-12-2026, decisión del dueño): la app de DEV pasa a `ai-d
 Estado de la puerta: pide credenciales en la app, `/api/*`, la voz y, desde el 08-11-2026, también en «/» (`ROOT_PUBLIC = false` en `gate-default.js`); `/web/…`, `/privacidad` (sin el JS de la app) y `/api/health` responden sin ellas. Lo comprueba `deploy_edge.mjs verify` (platform), con 12 pruebas sin credenciales: el 08-11 dio 12/12.
 
 ⚠ Riesgo aceptado por el dueño el 08-11-2026: cualquier administrador de la cuenta compartida puede descifrar los secretos y las copias y abrir un shell de root por SSM. La base de DEV empezó vacía y con claves nuevas; desde el 08-11 guarda la cuenta del dueño y sus tokens de Google, cifrados con `encryption-key`. La aceptación cubre solo su cuenta: en DEV no se conectan cuentas de clientes, y cualquier otra cuenta necesita su OK.
+
+Amazon Seller y Vendor en DEV (AMZ-11, pedido del dueño el 10-12-2026: «Vendor no puede quedar en stand-by»). Hasta ahora DEV no tenía Amazon: ni credenciales ni el proceso del retorno OAuth. Ahora:
+- `amazon-gateway` (compose): la misma imagen que api con `python -m app.run_amazon_gateway`, en las redes private (base), outbound (canje de Amazon) y edge (nginx). Arranca cuando api está sano.
+- nginx manda `/integrations/amazon/*` (solo GET y HEAD) al gateway con `Host: ai-dev.uonify.com`, el único nombre que acepta; el resto sigue igual con `Host: api`.
+- CloudFront manda `/integrations/amazon/*` al origen con la misma puerta que `/api/*` (`edge/deploy_edge.mjs distribution --apply`, en platform).
+- SSM `/uonify/dev/run/`: `amazon-config.json` (`publicOrigin` = `https://ai-dev.uonify.com`, `applicationId`, `clientId`), `amazon-client-secret` y `amazon-vendor-pilot-users.json` (solo el id DEV del dueño, como pide la aceptación de riesgo del 08-11). Sin ellos, api y gateway responden «setup_required» y Vendor sigue cerrado.
 
 ## Estructura técnica
 
