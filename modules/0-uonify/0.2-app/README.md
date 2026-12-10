@@ -51,6 +51,7 @@ Amazon Seller y Vendor en DEV (AMZ-11, pedido del dueño el 10-12-2026: «Vendor
 - nginx manda `/integrations/amazon/*` (solo GET y HEAD) al gateway con `Host: ai-dev.uonify.com`, el único nombre que acepta; el resto sigue igual con `Host: api`.
 - CloudFront manda `/integrations/amazon/*` al origen con la misma puerta que `/api/*` (`edge/deploy_edge.mjs distribution --apply`, en platform).
 - SSM `/uonify/dev/run/`: `amazon-config.json` (`publicOrigin` = `https://ai-dev.uonify.com`, `applicationId`, `clientId`), `amazon-client-secret` y `amazon-vendor-pilot-users.json` (solo el id DEV del dueño, como pide la aceptación de riesgo del 08-11). Sin ellos, api y gateway responden «setup_required» y Vendor sigue cerrado.
+- ⚠ Puesta en marcha y despliegues: `uonify-dev-desplegar-v1` solo recrea api, materials- y billing-worker (y no puede crecer, 500 líneas), así que no toca `amazon-gateway`. La primera vez, y tras cada despliegue de api, con el OK del dueño: instalar `host/runtime/` como siempre (`host/bootstrap/`) y `docker compose … up -d --no-deps amazon-gateway` y `--force-recreate nginx`. Pendiente: un documento aparte (como `uonify-dev-desplegar-conv-v1.yml`) para que lo haga el despliegue.
 
 ## Estructura técnica
 
