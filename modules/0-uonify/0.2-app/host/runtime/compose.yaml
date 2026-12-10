@@ -28,8 +28,11 @@
 #                                     encryption-key (new), postgres-password (new), stripe-test-key,
 #                                     stripe-test-publishable-key, stripe-test-vat21 (0 bytes),
 #                                     optional creative-clips-only-rate-snapshots.json. Pilot lists
-#                                     only after the owner's first login (his new UUID). Never
-#                                     jev-api-key, amazon-* or semantic-model-pilot.json.
+#                                     only after the owner's first login (his new UUID). Amazon
+#                                     (AMZ-11, 10-12-2026): amazon-config.json, amazon-client-secret
+#                                     and amazon-vendor-pilot-users.json, read by api and
+#                                     amazon-gateway; without them both stay «setup_required».
+#                                     Never jev-api-key or semantic-model-pilot.json.
 #   /run/uonify-db/postgres-password  the same password, 70:0 0440 (70 = postgres; the entrypoint
 #                                     reads it as root before dropping to 70).
 #   /run/uonify-edge/origin-verify    value(s) of the X-Origin-Verify origin custom header set in
@@ -273,6 +276,36 @@ services:
       timeout: 5s
       retries: 3
       start_period: 180s                # first boot applies every migration on the empty DB
+      start_interval: 3s
+    logging: *logging-api
+
+  # Amazon OAuth return (Seller and Vendor, AMZ-11): the isolated process of app/run_amazon_gateway.py,
+  # same image as api. nginx sends /integrations/amazon/* here; CloudFront sends that path to the
+  # origin behind the same gate as /api/* (edge/deploy_edge.mjs in platform). It reaches Amazon
+  # (LWA token exchange) through outbound and the database through private.
+  amazon-gateway:
+    <<: *backend
+    image: 277352717693.dkr.ecr.eu-west-1.amazonaws.com/uonify-dev/api@${API_DIGEST:?set API_DIGEST (sha256 of uonify-dev-api:devorigin-20261107 in ECR)}
+    command: ["python", "-m", "app.run_amazon_gateway"]
+    environment:
+      <<: *env-common
+      UONIFY_CONTAINER: "1"
+    tmpfs:
+      - /tmp:size=64m
+    networks:
+      private: {}
+      outbound:
+        gw_priority: 10
+      edge: {}
+    depends_on:
+      api:
+        condition: service_healthy      # api applies the migrations first; the gateway re-checks them
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/integrations/amazon/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
       start_interval: 3s
     logging: *logging-api
 
