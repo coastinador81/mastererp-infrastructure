@@ -1,6 +1,25 @@
 # Aplicación Uonify
 
-## Vinculación Google/Cognito — piloto desplegado en DEV
+## Login central activo en DEV — 11-12-2026
+
+Platform confirmó el backend más reciente `aa7d086c` publicado por el run
+`48791217993`, con la migración 156 aplicada. No se redesplegó una imagen anterior.
+El cliente Cognito existente conserva su ID y admite Google y COGNITO; tiene
+scope profile, lectura/escritura de name y el callback central
+`https://ai-dev.uonify.com/api/auth/cognito/callback`. Se conservaron sus otras
+URLs y ajustes. La configuración del cliente se actualizó en AWS; no se aplicó
+la plantilla antigua de identidad ni se crearon pools o clientes duplicados.
+
+El selector `/uonify/dev/run/login-provider` (SecureString, versión 1) contiene
+`cognito_google`. Se cargó con `host/secrets/upload_dev_secrets.sh`, se sincronizó
+mediante `uonify-secrets-sync` y se reinició solo la API. SSM
+`38909c37-b880-40a7-acaf-4a61eef3f57f` verificó salud, ambos proveedores, callback
+y PKCE S256. La API deshabilita One Tap directo y los controles de vinculación y
+conexión ERP; la interfaz ya los retiró. No se modificaron empresas ni permisos.
+La comprobación interactiva con las credenciales del propietario sigue pendiente.
+El detalle de identidad y pruebas reside en `LOGIN_COGNITO.md` de Platform.
+
+## Historial: vinculación Google/Cognito — piloto desplegado en DEV
 
 El diagnóstico DEV confirmó que la API Docker no recibe credenciales AWS con el
 salto IMDSv2 actual en 1. La vinculación preparada en Platform usa ahora el socket
@@ -10,7 +29,8 @@ usuario y vincular Google en el pool DEV fijo. Solo admite usuarios de la lista
 privada `/run/uonify/identity-linking-pilot-users.json`, también validada por el
 cargador SSM. El consentimiento y la doble prueba OAuth siguen siendo de Platform;
 el host no acredita independientemente esas pruebas. El piloto admite una sola
-cuenta privada; no se ha ejecutado su vinculación ni activado el login global.
+cuenta privada. Su vinculación se completó antes de activar el login central;
+esta sección conserva el diseño histórico del piloto, no la entrada pública actual.
 
 `host/control/owner-access-iam.yaml` prepara únicamente el permiso adicional
 AdminLinkProviderForUser sobre ese pool, preservando AdminGetUser. Antes de aplicar,
