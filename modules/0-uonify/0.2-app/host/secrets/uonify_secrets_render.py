@@ -63,7 +63,8 @@ ATTEMPTS = int(os.environ.get('UONIFY_SECRETS_ATTEMPTS', '10'))
 PILOT_LISTS = frozenset({
     'adk-pilot-users.json', 'material-adk-pilot-users.json', 'live-pilot-users.json',
     'live-adk-users.json', 'live-gateway-users.json', 'creative-execution-pilot-users.json',
-    'creative-provider-dispatch-pilot-users.json', 'creative-upload-pilot-users.json'})
+    'creative-provider-dispatch-pilot-users.json', 'creative-upload-pilot-users.json',
+    'identity-linking-pilot-users.json'})
 LIVE_PILOT_LIST = 'live-pilot-users.json'
 PILOT_MAX_BYTES = 4096
 
