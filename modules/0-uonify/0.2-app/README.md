@@ -1,6 +1,6 @@
 # Aplicación Uonify
 
-## Vinculación Google/Cognito — ajuste preparado, sin aplicar
+## Vinculación Google/Cognito — piloto desplegado en DEV
 
 El diagnóstico DEV confirmó que la API Docker no recibe credenciales AWS con el
 salto IMDSv2 actual en 1. La vinculación preparada en Platform usa ahora el socket
@@ -9,14 +9,20 @@ privado existente del firmador; no requiere cambiar metadata ni exponer claves.
 usuario y vincular Google en el pool DEV fijo. Solo admite usuarios de la lista
 privada `/run/uonify/identity-linking-pilot-users.json`, también validada por el
 cargador SSM. El consentimiento y la doble prueba OAuth siguen siendo de Platform;
-el host no acredita independientemente esas pruebas. No se habilitó el piloto.
+el host no acredita independientemente esas pruebas. El piloto admite una sola
+cuenta privada; no se ha ejecutado su vinculación ni activado el login global.
 
 `host/control/owner-access-iam.yaml` prepara únicamente el permiso adicional
 AdminLinkProviderForUser sobre ese pool, preservando AdminGetUser. Antes de aplicar,
 identificar el stack propietario y revisar su change set. Actualizar el servicio
 del firmador separadamente de la imagen API; conservar copia y procedimiento de
 reversión de ambos. No ejecutar el bootstrap entero para actualizar este servicio.
-La migración 155 ya desplegada no cambia. Estas modificaciones no están aplicadas.
+La migración 155 ya desplegada no cambia. Cambios aplicados: permiso limitado en
+`uonify-dev-owner-access` mediante change set sin reemplazos; firmador actualizado
+con copia previa; lista privada sincronizada y API reiniciada con salud correcta.
+Se verificó desde la API la lectura del mismo usuario nativo en Cognito a través
+del socket, sin credenciales AWS en Docker. Pasaron 13 pruebas del firmador, 48
+comprobaciones del cargador y 24 casos del validador aplicados al nuevo piloto.
 
 Pruebas por el operador desde la raíz de Infrastructure:
 
