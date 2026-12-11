@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Permiso mínimo del firmador Uonify DEV para verificar propietarios MasterERP.
+Description: Permisos acotados del firmador Uonify DEV para verificar propietarios y vincular identidades Google.
 
 Parameters:
   SignerRoleName:
@@ -23,4 +23,8 @@ Resources:
           - Sid: VerifyMasterErpTenantOwner
             Effect: Allow
             Action: cognito-idp:AdminGetUser
+            Resource: !Sub "arn:${AWS::Partition}:cognito-idp:us-west-1:${AWS::AccountId}:userpool/${CognitoUserPoolId}"
+          - Sid: LinkVerifiedGoogleIdentity
+            Effect: Allow
+            Action: cognito-idp:AdminLinkProviderForUser
             Resource: !Sub "arn:${AWS::Partition}:cognito-idp:us-west-1:${AWS::AccountId}:userpool/${CognitoUserPoolId}"

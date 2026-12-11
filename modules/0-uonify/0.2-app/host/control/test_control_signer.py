@@ -21,6 +21,69 @@ class SignerTests(TestCase):
         return {'method': method, 'path': path or '/v1/installations/' + str(uuid4()),
                 'tenant_id': str(uuid4()), 'admin_id': str(uuid4()), 'body': None}
 
+    def identity_message(self, action='read'):
+        return {'method':'POST', 'path':'/v1/identity-links/google/' + action,
+                'admin_id':str(uuid4()), 'tenant_id':None,
+                'body':{'username':'native-user'}}
+
+    def test_identity_link_read_is_filtered_and_uses_only_the_fixed_pool(self):
+        message = self.identity_message()
+        user = {'Enabled':True, 'UserStatus':'CONFIRMED', 'UserAttributes':[
+            {'Name':'sub','Value':'native-sub'}, {'Name':'email','Value':'private@example.test'}]}
+        with patch.object(signer,'identity_link_enabled',return_value=True), \
+             patch.object(signer,'credentials',return_value=('ACCESS','secret','token')), \
+             patch.object(signer,'cognito_request',return_value=user) as remote:
+            status, result = signer.signed_request(message)
+        self.assertEqual(status,200)
+        self.assertEqual(result['UserAttributes'],[{'Name':'sub','Value':'native-sub'}])
+        remote.assert_called_once_with('AdminGetUser',{'Username':'native-user'},('ACCESS','secret','token'))
+        self.assertNotIn('secret',json.dumps(result))
+
+    def test_identity_link_apply_has_no_caller_selected_provider_pool_or_action(self):
+        message = self.identity_message('apply')
+        message['body']['google_subject'] = 'google-sub'
+        with patch.object(signer,'identity_link_enabled',return_value=True), \
+             patch.object(signer,'credentials',return_value=('ACCESS','secret','token')), \
+             patch.object(signer,'cognito_request',return_value={}) as remote:
+            self.assertEqual(signer.signed_request(message),(200,{}))
+        remote.assert_called_once_with('AdminLinkProviderForUser',{
+            'DestinationUser':{'ProviderName':'Cognito','ProviderAttributeValue':'native-user'},
+            'SourceUser':{'ProviderName':'Google','ProviderAttributeName':'Cognito_Subject','ProviderAttributeValue':'google-sub'},
+        },('ACCESS','secret','token'))
+
+    def test_identity_link_disabled_does_not_load_credentials(self):
+        with patch.object(signer,'identity_link_enabled',return_value=False), \
+             patch.object(signer,'credentials',side_effect=AssertionError('must not load')):
+            self.assertEqual(signer.signed_request(self.identity_message())[0],403)
+
+    def test_cognito_signing_pins_pool_host_and_service(self):
+        captured = {}
+        def send(request, timeout):
+            captured['request'] = request
+            return Response()
+        with patch.object(signer.urllib.request,'urlopen',side_effect=send):
+            signer.cognito_request('AdminGetUser',{'Username':'native','UserPoolId':'other'},
+                                   ('ACCESS','secret','token'))
+        request = captured['request']
+        self.assertEqual(request.full_url,'https://cognito-idp.us-west-1.amazonaws.com/')
+        self.assertEqual(json.loads(request.data)['UserPoolId'],signer.COGNITO_POOL)
+        headers = {key.lower():value for key,value in request.header_items()}
+        self.assertEqual(headers['x-amz-target'],'AWSCognitoIdentityProviderService.AdminGetUser')
+        self.assertIn('/us-west-1/cognito-idp/aws4_request',headers['authorization'])
+
+    def test_identity_link_rejects_extra_fields_and_unknown_operations_before_credentials(self):
+        for change in ('pool','method','operation','owner','subject'):
+            message = self.identity_message('apply')
+            message['body']['google_subject'] = 'google-sub'
+            if change == 'pool': message['body']['UserPoolId'] = 'another-pool'
+            if change == 'method': message['method'] = 'GET'
+            if change == 'operation': message['path'] = '/v1/identity-links/google/delete'
+            if change == 'owner': message['admin_id'] = 'invalid'
+            if change == 'subject': message['body']['google_subject'] = ''
+            with self.subTest(change=change), \
+                 patch.object(signer,'credentials',side_effect=AssertionError('must not load')):
+                self.assertIn(signer.signed_request(message)[0],(400,403))
+
     def test_rejects_every_route_outside_allowlist_without_credentials(self):
         with patch.object(signer, 'credentials', side_effect=AssertionError('must not sign')):
             status, body = signer.signed_request(self.message(path='/v1/orders'))

@@ -57,17 +57,19 @@ def _key(secret, date, service=SERVICE):
     return hmac.new(service_key, b'aws4_request', hashlib.sha256).digest()
 
 
-def confirmed_owner(email, credentials_value):
-    """Read one confirmed Cognito identity; never trust identity fields from Docker."""
+def cognito_request(action, payload, credentials_value):
+    """Fixed pool and actions; never a caller-selected AWS endpoint or signed request."""
+    if action not in ('AdminGetUser', 'AdminLinkProviderForUser'):
+        raise ValueError('invalid_cognito_action')
     access, secret, token = credentials_value
     host = f'cognito-idp.{REGION}.amazonaws.com'
-    body = json.dumps({'UserPoolId': COGNITO_POOL, 'Username': email},
+    body = json.dumps({**payload, 'UserPoolId': COGNITO_POOL},
                       separators=(',', ':'), sort_keys=True).encode()
     now = datetime.datetime.now(datetime.timezone.utc)
     amz_date, short_date = now.strftime('%Y%m%dT%H%M%SZ'), now.strftime('%Y%m%d')
     headers = {'content-type': 'application/x-amz-json-1.1', 'host': host,
                'x-amz-date': amz_date, 'x-amz-security-token': token,
-               'x-amz-target': 'AWSCognitoIdentityProviderService.AdminGetUser'}
+               'x-amz-target': 'AWSCognitoIdentityProviderService.' + action}
     signed = ';'.join(sorted(headers))
     canonical_headers = ''.join(key + ':' + headers[key] + '\n' for key in sorted(headers))
     canonical = '\n'.join(('POST', '/', '', canonical_headers, signed,
@@ -92,6 +94,14 @@ def confirmed_owner(email, credentials_value):
         if code == 'UserNotFoundException':
             return None
         raise
+    return user
+
+
+def confirmed_owner(email, credentials_value):
+    """Read one confirmed Cognito identity; never trust identity fields from Docker."""
+    user = cognito_request('AdminGetUser', {'Username': email}, credentials_value)
+    if user is None:
+        return None
     attributes = {item.get('Name'): item.get('Value') for item in user.get('UserAttributes', [])
                   if isinstance(item, dict)}
     if (user.get('UserStatus') != 'CONFIRMED' or attributes.get('email_verified') != 'true'
@@ -113,7 +123,63 @@ def storefront_ready(domain, tenant):
         return False
 
 
+def identity_link_enabled(owner):
+    try:
+        with open('/run/uonify/identity-linking-pilot-users.json') as source:
+            raw = source.read(4097)
+        if len(raw) > 4096:
+            return False
+        data = json.loads(raw)
+        users = data.get('userIds') if isinstance(data, dict) else None
+        return (isinstance(users, list) and set(data) == {'userIds'}
+                and all(isinstance(user, str) and re.fullmatch(UUID, user) for user in users)
+                and owner in users)
+    except (OSError, ValueError):
+        return False
+
+
+def identity_link_request(message):
+    """Transport for BFF-verified intents. Proofs and pilot admission remain in Platform."""
+    path, body = message.get('path'), message.get('body')
+    read = path == '/v1/identity-links/google/read'
+    apply = path == '/v1/identity-links/google/apply'
+    expected = {'username'} if read else {'username', 'google_subject'}
+    if (message.get('method') != 'POST' or not (read or apply)
+            or message.get('tenant_id') is not None
+            or not re.fullmatch(UUID, str(message.get('admin_id', '')))
+            or not isinstance(body, dict) or set(body) != expected):
+        return 403, {'code': 'identity_route_denied'}
+    username = body.get('username')
+    if (not isinstance(username, str) or not 0 < len(username) <= 128
+            or any(ord(char) < 32 for char in username)):
+        return 400, {'code': 'invalid_identity_request'}
+    subject = body.get('google_subject')
+    if apply and (username.lower().startswith('google_') or not isinstance(subject, str)
+                  or not re.fullmatch(r'[A-Za-z0-9_-]{1,255}', subject)):
+        return 400, {'code': 'invalid_identity_request'}
+    if not identity_link_enabled(message['admin_id']):
+        return 403, {'code': 'identity_link_disabled'}
+    creds = credentials()
+    if read:
+        user = cognito_request('AdminGetUser', {'Username': username}, creds)
+        if user is None:
+            return 404, {'code': 'identity_not_found'}
+        return 200, {
+            'Enabled': user.get('Enabled', False), 'UserStatus': user.get('UserStatus'),
+            'UserAttributes': [item for item in user.get('UserAttributes', [])
+                if isinstance(item, dict) and item.get('Name') in ('sub', 'identities')],
+        }
+    cognito_request('AdminLinkProviderForUser', {
+        'DestinationUser': {'ProviderName': 'Cognito', 'ProviderAttributeValue': username},
+        'SourceUser': {'ProviderName': 'Google', 'ProviderAttributeName': 'Cognito_Subject',
+                       'ProviderAttributeValue': subject},
+    }, creds)
+    return 200, {}
+
+
 def signed_request(message):
+    if str(message.get('path', '')).startswith('/v1/identity-links/'):
+        return identity_link_request(message)
     method, path = message.get('method'), message.get('path')
     if not isinstance(method, str) or not isinstance(path, str) or not any(
             pattern.fullmatch(method + ' ' + path) for pattern in ROUTES):

@@ -1,5 +1,30 @@
 # Aplicación Uonify
 
+## Vinculación Google/Cognito — ajuste preparado, sin aplicar
+
+El diagnóstico DEV confirmó que la API Docker no recibe credenciales AWS con el
+salto IMDSv2 actual en 1. La vinculación preparada en Platform usa ahora el socket
+privado existente del firmador; no requiere cambiar metadata ni exponer claves.
+`host/control/uonify-control-signer.py` limita las nuevas operaciones a leer un
+usuario y vincular Google en el pool DEV fijo. Solo admite usuarios de la lista
+privada `/run/uonify/identity-linking-pilot-users.json`, también validada por el
+cargador SSM. El consentimiento y la doble prueba OAuth siguen siendo de Platform;
+el host no acredita independientemente esas pruebas. No se habilitó el piloto.
+
+`host/control/owner-access-iam.yaml` prepara únicamente el permiso adicional
+AdminLinkProviderForUser sobre ese pool, preservando AdminGetUser. Antes de aplicar,
+identificar el stack propietario y revisar su change set. Actualizar el servicio
+del firmador separadamente de la imagen API; conservar copia y procedimiento de
+reversión de ambos. No ejecutar el bootstrap entero para actualizar este servicio.
+La migración 155 ya desplegada no cambia. Estas modificaciones no están aplicadas.
+
+Pruebas por el operador desde la raíz de Infrastructure:
+
+```bash
+python3 -m unittest discover -s modules/0-uonify/0.2-app/host/control -p test_control_signer.py
+bash modules/0-uonify/0.2-app/host/secrets/tests/test_upload_dev_secrets.sh
+```
+
 Antes de trabajar aquí, leer el README de [`modules/0-uonify`](../README.md): sus Reglas comunes y su sección «Esta capa: infrastructure» rigen también en esta carpeta. Este README solo añade lo propio de `0.2-app`.
 
 Objetivo específico: la infraestructura AWS del DEV de Uonify en https://dev.uonify.com: el host de la API y los workers, sus imágenes y su operación, y el inventario del borde (CloudFront, puerta y bucket web), cuyo código está en platform `frontend/modules/0-uonify/0.2-app/edge`.
