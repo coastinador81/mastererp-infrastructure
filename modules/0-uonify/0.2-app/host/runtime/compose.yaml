@@ -127,7 +127,10 @@ x-env-common: &env-common
   UONIFY_ADMIN_EMAIL_TRANSPORT: ses
   UONIFY_ADMIN_EMAIL_FROM: Uonify <acceso-dev@uonify.com>
   UONIFY_ADMIN_EMAIL_REGION: eu-west-1
-  UONIFY_TEST_DAILY_REQUEST_LIMIT: "50"
+  # 11-12: el límite y la marca «cualquier chat» viven en el env file (/etc/uonify/compose.env), no aquí,
+  # para que una publicación no los devuelva a 50.
+  UONIFY_TEST_DAILY_REQUEST_LIMIT: ${UONIFY_TEST_DAILY_REQUEST_LIMIT:-50}
+  UONIFY_TEST_LIMIT_ANY_PROJECT: ${UONIFY_TEST_LIMIT_ANY_PROJECT:-0}
   UONIFY_TEST_PROJECT_IDS: ${UONIFY_TEST_PROJECT_IDS?define UONIFY_TEST_PROJECT_IDS in the env file (empty until the owner has a DEV project)}
   UONIFY_CREATIVE_OUTPUT_BUCKETS: ${UONIFY_CREATIVE_OUTPUT_BUCKETS?define UONIFY_CREATIVE_OUTPUT_BUCKETS in the env file (empty keeps the engine fail-closed)}
   UONIFY_CREATIVE_OUTPUT_LOCATION: ${UONIFY_CREATIVE_OUTPUT_LOCATION?define UONIFY_CREATIVE_OUTPUT_LOCATION in the env file (empty keeps the engine fail-closed)}
