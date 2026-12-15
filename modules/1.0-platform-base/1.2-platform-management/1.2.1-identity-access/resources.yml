@@ -36,7 +36,7 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       UserPoolName: !Sub mastererp-${Environment}-users
-      UserPoolTier: LITE
+      UserPoolTier: ESSENTIALS
       DeletionProtection: ACTIVE
       UsernameAttributes: [email]
       UsernameConfiguration:
@@ -158,7 +158,7 @@ Resources:
     Properties:
       UserPoolId: !Ref UserPool
       Domain: !Sub mastererp-${Environment}-uonify-${AWS::AccountId}
-      ManagedLoginVersion: 1
+      ManagedLoginVersion: 2
   AgentJwtAuthorizer:
     Type: AWS::ApiGatewayV2::Authorizer
     Properties:
@@ -169,6 +169,22 @@ Resources:
       JwtConfiguration:
         Issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
         Audience: [!Ref WebClient]
+  WebClientManagedLoginBranding:
+    Type: AWS::Cognito::ManagedLoginBranding
+    DependsOn: Domain
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientId: !Ref WebClient
+      UseCognitoProvidedValues: true
+
+  StorefrontClientManagedLoginBranding:
+    Type: AWS::Cognito::ManagedLoginBranding
+    DependsOn: Domain
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientId: !Ref StorefrontClient
+      UseCognitoProvidedValues: true
+
 Outputs:
   UserPoolId:
     Value: !Ref UserPool

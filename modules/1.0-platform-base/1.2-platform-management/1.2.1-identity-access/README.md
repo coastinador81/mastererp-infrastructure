@@ -16,3 +16,14 @@ Estado verificable: la reserva documental no acredita implementación; conservar
 
 Validaciones: estructura local mediante scripts/validate_structure.py. Pendientes: contratos específicos, responsable nominal y pruebas funcionales antes de habilitar esta capacidad.
 
+
+
+## Managed Login DEV (2026-12-15)
+
+El propietario autorizo Essentials y Managed Login 2 para mostrar el selector de cuentas Google mediante `prompt=select_account`. Stack propietario: `mastererp-dev-identity`, region `us-west-1`. Se conservaron el pool, dominio y clientes existentes; se agregaron estilos predeterminados para WebClient y StorefrontClient. La seleccion de cuentas pertenece a Google: no se enumeran correos desde JavaScript.
+
+El cambio se preparo desde la plantilla desplegada, no publicando indiscriminadamente la plantilla local: existen diferencias previas de proveedores y callbacks. Antes de futuras actualizaciones, comparar plantilla desplegada y configuracion real; no eliminar callbacks ni recrear el proveedor Google existente. Las diferencias previas no quedan conciliadas por esta actualizacion. Revisar el change set: solo UserPoolTier, ManagedLoginVersion y recursos ManagedLoginBranding, sin reemplazos.
+
+Verificacion: stack UPDATE_COMPLETE, ESSENTIALS, dominio version 2; redireccion HTTP a accounts.google.com con prompt=select_account. No equivale a probar un login completo de un usuario. Essentials puede modificar el costo y el cambio de interfaz puede requerir iniciar sesion de nuevo.
+
+Recuperacion: preparar y revisar un cambio del mismo stack a la version anterior del dominio; evaluar por separado las condiciones AWS para reducir el plan. No borrar el pool, clientes ni proveedor Google. Conservar los snapshots y la plantilla previa antes de ejecutar.
