@@ -108,24 +108,34 @@ Resources:
     Type: AWS::Cognito::UserPoolClient
     DependsOn: ApiResourceServer
     Properties:
-      UserPoolId: !Ref UserPool
-      ClientName: !Sub mastererp-${Environment}-storefront-web
+      UserPoolId:
+        Ref: UserPool
+      ClientName:
+        Fn::Sub: mastererp-${Environment}-storefront-web
       GenerateSecret: false
       PreventUserExistenceErrors: ENABLED
       EnableTokenRevocation: true
-      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
-      SupportedIdentityProviders: !If [GoogleEnabled, [COGNITO, Google], [COGNITO]]
+      ExplicitAuthFlows:
+      - ALLOW_REFRESH_TOKEN_AUTH
+      SupportedIdentityProviders:
+      - COGNITO
+      - Google
       AllowedOAuthFlowsUserPoolClient: true
-      AllowedOAuthFlows: [code]
-      AllowedOAuthScopes: [openid, email, profile]
+      AllowedOAuthFlows:
+      - code
+      AllowedOAuthScopes:
+      - email
+      - openid
       CallbackURLs:
-        - https://tienda-dev.tumandaito.com/auth/callback
-        - https://tienda-dev.uonify.com/auth/callback
-        - http://127.0.0.1:4173/auth/callback
+      - http://127.0.0.1:4173/auth/callback
+      - https://salascorreia.pt/auth/callback
+      - https://tienda-dev.tumandaito.com/auth/callback
+      - https://tienda-dev.uonify.com/auth/callback
       LogoutURLs:
-        - https://tienda-dev.tumandaito.com/
-        - https://tienda-dev.uonify.com/
-        - http://127.0.0.1:4173/
+      - http://127.0.0.1:4173/
+      - https://salascorreia.pt/
+      - https://tienda-dev.tumandaito.com/
+      - https://tienda-dev.uonify.com/
       AccessTokenValidity: 15
       IdTokenValidity: 15
       RefreshTokenValidity: 1
@@ -133,8 +143,8 @@ Resources:
         AccessToken: minutes
         IdToken: minutes
         RefreshToken: days
-      ReadAttributes: [email, email_verified, sub, name, given_name, family_name, picture]
-      WriteAttributes: [email]
+      EnablePropagateAdditionalUserContextData: false
+      AuthSessionValidity: 3
   GoogleIdentityProvider:
     Type: AWS::Cognito::UserPoolIdentityProvider
     Condition: GoogleEnabled

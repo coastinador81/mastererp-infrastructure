@@ -27,3 +27,10 @@ El cambio se preparo desde la plantilla desplegada, no publicando indiscriminada
 Verificacion: stack UPDATE_COMPLETE, ESSENTIALS, dominio version 2; redireccion HTTP a accounts.google.com con prompt=select_account. No equivale a probar un login completo de un usuario. Essentials puede modificar el costo y el cambio de interfaz puede requerir iniciar sesion de nuevo.
 
 Recuperacion: preparar y revisar un cambio del mismo stack a la version anterior del dominio; evaluar por separado las condiciones AWS para reducir el plan. No borrar el pool, clientes ni proveedor Google. Conservar los snapshots y la plantilla previa antes de ejecutar.
+
+
+## Corrección del acceso Google de Storefront (2026-12-15)
+
+Se confirmó que el proveedor Google existía, pero StorefrontClient solo admitía COGNITO. Se habilitó Google en el mismo cliente mediante el stack mastererp-dev-identity, sin reemplazos ni cambios de usuarios. La plantilla del cliente recoge su configuración efectiva previa (callbacks, scopes y atributos predeterminados), para evitar restaurar configuraciones antiguas. La comparación posterior solo cambió SupportedIdentityProviders y LastModifiedDate; stack UPDATE_COMPLETE. Una redirección al selector no acredita el retorno y canje de tokens: el login completo debe comprobarse desde una nueva solicitud en la tienda, sin reutilizar la URL de error ni códigos anteriores.
+
+El proveedor Google existente se reutiliza; no volver a crearlo mediante GoogleIdentityProvider sin conciliar explícitamente su propiedad. Los parámetros opcionales históricos del proveedor no son necesarios para habilitarlo en este cliente.
