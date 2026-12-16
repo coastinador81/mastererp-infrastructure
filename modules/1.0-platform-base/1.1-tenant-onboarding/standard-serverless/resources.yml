@@ -1,0 +1,120 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Isolated STANDARD_SERVERLESS operational storage; no traffic or binding activation",
+  "Parameters": {
+    "Environment": {
+      "Type": "String",
+      "AllowedValues": [
+        "dev"
+      ]
+    },
+    "ResourceSetRef": {
+      "Type": "String",
+      "AllowedPattern": "[a-z][a-z0-9-]{2,47}"
+    },
+    "TenantId": {
+      "Type": "String",
+      "AllowedPattern": "[0-9a-f-]{36}"
+    },
+    "CompanyId": {
+      "Type": "String",
+      "AllowedPattern": "[0-9a-f-]{36}"
+    }
+  },
+  "Resources": {
+    "OperationalTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "TableName": {
+          "Fn::Sub": "mastererp-${Environment}-${ResourceSetRef}-operations"
+        },
+        "BillingMode": "PAY_PER_REQUEST",
+        "DeletionProtectionEnabled": true,
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true
+        },
+        "SSESpecification": {
+          "SSEEnabled": true
+        },
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "PK",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "SK",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "PK",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "SK",
+            "KeyType": "RANGE"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "MasterERP"
+          },
+          {
+            "Key": "Profile",
+            "Value": "STANDARD_SERVERLESS"
+          },
+          {
+            "Key": "Environment",
+            "Value": {
+              "Ref": "Environment"
+            }
+          },
+          {
+            "Key": "ResourceSet",
+            "Value": {
+              "Ref": "ResourceSetRef"
+            }
+          },
+          {
+            "Key": "TenantId",
+            "Value": {
+              "Ref": "TenantId"
+            }
+          },
+          {
+            "Key": "CompanyId",
+            "Value": {
+              "Ref": "CompanyId"
+            }
+          },
+          {
+            "Key": "TrafficState",
+            "Value": "UNBOUND"
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "TableName": {
+      "Value": {
+        "Ref": "OperationalTable"
+      }
+    },
+    "TableArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "OperationalTable",
+          "Arn"
+        ]
+      }
+    },
+    "TrafficState": {
+      "Value": "UNBOUND"
+    }
+  }
+}
