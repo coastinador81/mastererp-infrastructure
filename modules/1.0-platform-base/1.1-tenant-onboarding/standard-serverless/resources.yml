@@ -19,6 +19,11 @@
     "CompanyId": {
       "Type": "String",
       "AllowedPattern": "[0-9a-f-]{36}"
+    },
+    "OperationalRoleNames": {
+      "Type": "CommaDelimitedList",
+      "Default": "",
+      "Description": "Existing Lambda role names authorized for this resource set"
     }
   },
   "Resources": {
@@ -97,6 +102,52 @@
           }
         ]
       }
+    },
+    "OperationalAccessPolicy": {
+      "Type": "AWS::IAM::Policy",
+      "Condition": "HasOperationalRoles",
+      "Properties": {
+        "PolicyName": {
+          "Fn::Sub": "mastererp-${Environment}-${ResourceSetRef}-operations"
+        },
+        "Roles": {
+          "Ref": "OperationalRoleNames"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": [
+                "dynamodb:GetItem",
+                "dynamodb:Query",
+                "dynamodb:PutItem",
+                "dynamodb:UpdateItem",
+                "dynamodb:DeleteItem",
+                "dynamodb:ConditionCheckItem"
+              ],
+              "Resource": {
+                "Fn::GetAtt": [
+                  "OperationalTable",
+                  "Arn"
+                ]
+              },
+              "Condition": {
+                "ForAllValues:StringEquals": {
+                  "dynamodb:LeadingKeys": [
+                    {
+                      "Fn::Sub": "TENANT#${TenantId}#COMPANY#${CompanyId}"
+                    }
+                  ]
+                },
+                "Null": {
+                  "dynamodb:LeadingKeys": "false"
+                }
+              }
+            }
+          ]
+        }
+      }
     }
   },
   "Outputs": {
@@ -115,6 +166,25 @@
     },
     "TrafficState": {
       "Value": "UNBOUND"
+    }
+  },
+  "Conditions": {
+    "HasOperationalRoles": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Fn::Join": [
+                ",",
+                {
+                  "Ref": "OperationalRoleNames"
+                }
+              ]
+            },
+            ""
+          ]
+        }
+      ]
     }
   }
 }
