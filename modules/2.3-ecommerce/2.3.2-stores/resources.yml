@@ -52,8 +52,8 @@
     },
     "StorefrontMediaPublicBase": {
       "Type": "String"
-    }
-    ,"AddressPlaceIndexArn": {
+    },
+    "AddressPlaceIndexArn": {
       "Type": "String",
       "Default": "arn:aws:geo:us-east-1:277352717693:place-index/mastererp-dev-address-index"
     }
@@ -251,35 +251,149 @@
       "Type": "AWS::Lambda::Function",
       "DeletionPolicy": "Retain",
       "Properties": {
-        "FunctionName": {"Fn::Sub": "mastererp-${Environment}-address-geocoder"}, "Runtime": "python3.12", "Architectures": ["arm64"], "Handler": "index.handler", "MemorySize": 256, "Timeout": 12, "Role": {"Fn::GetAtt": ["EcommerceRole", "Arn"]},
-        "Environment": {"Variables": {"PLACE_INDEX_NAME": "mastererp-dev-address-index", "LOCATION_REGION": "us-east-1"}},
-        "Code": {"ZipFile": "import boto3,json,os\ndef handler(event,context):\n q=(event.get('queryStringParameters') or {}).get('q','').strip()\n if not 3<=len(q)<=160:return out(400,{'error':{'code':'invalid_request','message':'Address query must contain between 3 and 160 characters'}})\n try:\n  places=boto3.client('location',region_name=os.environ.get('LOCATION_REGION','us-east-1'))\n  r=places.search_place_index_for_text(IndexName=os.environ['PLACE_INDEX_NAME'],Text=q,MaxResults=5,Language='es')\n except Exception as error:\n  print(json.dumps({'level':'error','event':'address_geocoding_failed','error_type':type(error).__name__,'request_id':getattr(context,'aws_request_id',None)}))\n  return out(502,{'error':{'code':'geocoding_unavailable','message':'Address suggestions are temporarily unavailable'}})\n items=[]\n for x in r.get('Results',[]):\n  p=x.get('Place',{});g=p.get('Geometry',{}).get('Point',[])\n  if p.get('Label') and len(g)>=2:items.append({'display_name':p['Label'][:500],'latitude':float(g[1]),'longitude':float(g[0])})\n return out(200,{'items':items})\ndef out(s,b):return {'statusCode':s,'headers':{'Content-Type':'application/json','Cache-Control':'no-store'},'body':json.dumps(b)}\n# Managed by the Digital Sales stack.\n"}
+        "FunctionName": {
+          "Fn::Sub": "mastererp-${Environment}-address-geocoder"
+        },
+        "Runtime": "python3.12",
+        "Architectures": [
+          "arm64"
+        ],
+        "Handler": "index.handler",
+        "MemorySize": 256,
+        "Timeout": 12,
+        "Role": {
+          "Fn::GetAtt": [
+            "EcommerceRole",
+            "Arn"
+          ]
+        },
+        "Environment": {
+          "Variables": {
+            "PLACE_INDEX_NAME": "mastererp-dev-address-index",
+            "LOCATION_REGION": "us-east-1"
+          }
+        },
+        "Code": {
+          "ZipFile": "import boto3,json,os\ndef handler(event,context):\n q=(event.get('queryStringParameters') or {}).get('q','').strip()\n if not 3<=len(q)<=160:return out(400,{'error':{'code':'invalid_request','message':'Address query must contain between 3 and 160 characters'}})\n try:\n  places=boto3.client('location',region_name=os.environ.get('LOCATION_REGION','us-east-1'))\n  r=places.search_place_index_for_text(IndexName=os.environ['PLACE_INDEX_NAME'],Text=q,MaxResults=5,Language='es')\n except Exception as error:\n  print(json.dumps({'level':'error','event':'address_geocoding_failed','error_type':type(error).__name__,'request_id':getattr(context,'aws_request_id',None)}))\n  return out(502,{'error':{'code':'geocoding_unavailable','message':'Address suggestions are temporarily unavailable'}})\n items=[]\n for x in r.get('Results',[]):\n  p=x.get('Place',{});g=p.get('Geometry',{}).get('Point',[])\n  if p.get('Label') and len(g)>=2:items.append({'display_name':p['Label'][:500],'latitude':float(g[1]),'longitude':float(g[0])})\n return out(200,{'items':items})\ndef out(s,b):return {'statusCode':s,'headers':{'Content-Type':'application/json','Cache-Control':'no-store'},'body':json.dumps(b)}\n# Managed by the Digital Sales stack.\n"
+        }
       }
     },
-    "AddressGeocoderIntegration": {"Type": "AWS::ApiGatewayV2::Integration", "DeletionPolicy": "Retain", "Properties": {"ApiId": {"Ref": "ExistingClientApiId"}, "IntegrationType": "AWS_PROXY", "IntegrationMethod": "POST", "IntegrationUri": {"Fn::GetAtt": ["AddressGeocoderFunction", "Arn"]}, "PayloadFormatVersion": "2.0", "TimeoutInMillis": 30000}},
-    "AddressGeocoderPermission": {"Type": "AWS::Lambda::Permission", "DeletionPolicy": "Retain", "Properties": {"FunctionName": {"Ref": "AddressGeocoderFunction"}, "Action": "lambda:InvokeFunction", "Principal": "apigateway.amazonaws.com", "SourceArn": {"Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingClientApiId}/*/GET/v1/storefront/address-suggestions"}}},
+    "AddressGeocoderIntegration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ExistingClientApiId"
+        },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationMethod": "POST",
+        "IntegrationUri": {
+          "Fn::GetAtt": [
+            "AddressGeocoderFunction",
+            "Arn"
+          ]
+        },
+        "PayloadFormatVersion": "2.0",
+        "TimeoutInMillis": 30000
+      }
+    },
+    "AddressGeocoderPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "AddressGeocoderFunction"
+        },
+        "Action": "lambda:InvokeFunction",
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingClientApiId}/*/GET/v1/storefront/address-suggestions"
+        }
+      }
+    },
     "ExchangeRateFetcherRole": {
       "Type": "AWS::IAM::Role",
       "Properties": {
-        "AssumeRolePolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}]},
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
         "Policies": [
-          {"PolicyName": "Logs", "PolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"], "Resource": "*"}]}},
-          {"PolicyName": "PersistCanonicalRate", "PolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "lambda:InvokeFunction", "Resource": {"Fn::GetAtt": ["EcommerceFunction", "Arn"]}}]}}
+          {
+            "PolicyName": "Logs",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogGroup",
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": "*"
+                }
+              ]
+            }
+          },
+          {
+            "PolicyName": "PersistCanonicalRate",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "lambda:InvokeFunction",
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "EcommerceFunction",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
         ]
       }
     },
     "ExchangeRateFetcherFunction": {
       "Type": "AWS::Lambda::Function",
       "Properties": {
-        "FunctionName": {"Fn::Sub": "mastererp-${Environment}-exchange-rate-fetcher"},
+        "FunctionName": {
+          "Fn::Sub": "mastererp-${Environment}-exchange-rate-fetcher"
+        },
         "Runtime": "python3.12",
-        "Architectures": ["arm64"],
+        "Architectures": [
+          "arm64"
+        ],
         "Handler": "index.handler",
         "MemorySize": 128,
         "Timeout": 10,
-        "Role": {"Fn::GetAtt": ["ExchangeRateFetcherRole", "Arn"]},
-        "Environment": {"Variables": {"TARGET_FUNCTION": {"Ref": "EcommerceFunction"}}},
-        "Code": {"ZipFile": "import boto3,json,os,urllib.request\n\ndef handler(event,context):\n req=urllib.request.Request('https://bcv.today/api/v1/rate.json',headers={'Accept':'application/json','User-Agent':'MasterERP/1.0'})\n with urllib.request.urlopen(req,timeout=5) as response: payload=json.loads(response.read())\n rate={'rate':str(payload['USD']),'source':'bcv.today','effectiveDate':str(payload.get('effective_date') or payload.get('date') or '')}\n target={'source':'mastererp.exchange-rates','detail-type':'ExchangeRateRefresh','detail':rate}\n result=boto3.client('lambda').invoke(FunctionName=os.environ['TARGET_FUNCTION'],InvocationType='RequestResponse',Payload=json.dumps(target).encode())\n body=json.loads(result['Payload'].read())\n if result.get('FunctionError') or body.get('statusCode')!=200: raise RuntimeError('Canonical exchange rate persistence failed')\n return {'persisted':True,'effectiveDate':rate['effectiveDate']}\n"}
+        "Role": {
+          "Fn::GetAtt": [
+            "ExchangeRateFetcherRole",
+            "Arn"
+          ]
+        },
+        "Environment": {
+          "Variables": {
+            "TARGET_FUNCTION": {
+              "Ref": "EcommerceFunction"
+            }
+          }
+        },
+        "Code": {
+          "ZipFile": "import boto3,json,os,urllib.request\n\ndef handler(event,context):\n req=urllib.request.Request('https://bcv.today/api/v1/rate.json',headers={'Accept':'application/json','User-Agent':'MasterERP/1.0'})\n with urllib.request.urlopen(req,timeout=5) as response: payload=json.loads(response.read())\n rate={'rate':str(payload['USD']),'source':'bcv.today','effectiveDate':str(payload.get('effective_date') or payload.get('date') or '')}\n target={'source':'mastererp.exchange-rates','detail-type':'ExchangeRateRefresh','detail':rate}\n result=boto3.client('lambda').invoke(FunctionName=os.environ['TARGET_FUNCTION'],InvocationType='RequestResponse',Payload=json.dumps(target).encode())\n body=json.loads(result['Payload'].read())\n if result.get('FunctionError') or body.get('statusCode')!=200: raise RuntimeError('Canonical exchange rate persistence failed')\n return {'persisted':True,'effectiveDate':rate['effectiveDate']}\n"
+        }
       }
     },
     "ExchangeRateSchedule": {
@@ -288,12 +402,34 @@
         "Description": "Refresh and persist the canonical BCV USD/VES rate at 09:05 and 14:05 Venezuela time",
         "ScheduleExpression": "cron(5 13,18 * * ? *)",
         "State": "ENABLED",
-        "Targets": [{"Arn": {"Fn::GetAtt": ["ExchangeRateFetcherFunction", "Arn"]}, "Id": "CanonicalExchangeRate"}]
+        "Targets": [
+          {
+            "Arn": {
+              "Fn::GetAtt": [
+                "ExchangeRateFetcherFunction",
+                "Arn"
+              ]
+            },
+            "Id": "CanonicalExchangeRate"
+          }
+        ]
       }
     },
     "ExchangeRateSchedulePermission": {
       "Type": "AWS::Lambda::Permission",
-      "Properties": {"FunctionName": {"Ref": "ExchangeRateFetcherFunction"}, "Action": "lambda:InvokeFunction", "Principal": "events.amazonaws.com", "SourceArn": {"Fn::GetAtt": ["ExchangeRateSchedule", "Arn"]}}
+      "Properties": {
+        "FunctionName": {
+          "Ref": "ExchangeRateFetcherFunction"
+        },
+        "Action": "lambda:InvokeFunction",
+        "Principal": "events.amazonaws.com",
+        "SourceArn": {
+          "Fn::GetAtt": [
+            "ExchangeRateSchedule",
+            "Arn"
+          ]
+        }
+      }
     },
     "EcommerceIntegration": {
       "Type": "AWS::ApiGatewayV2::Integration",
@@ -377,11 +513,25 @@
     "CurrentExchangeRateRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "ApiId": {
+          "Ref": "ExistingAdminApiId"
+        },
         "RouteKey": "GET /v1/exchange-rates/current",
         "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
-        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]}
+        "AuthorizerId": {
+          "Ref": "AdminJwtAuthorizerId"
+        },
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "EcommerceIntegration"
+              }
+            ]
+          ]
+        }
       }
     },
     "StoresListRoute": {
@@ -435,33 +585,73 @@
     "StoresPaymentProvidersRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "ApiId": {
+          "Ref": "ExistingAdminApiId"
+        },
         "RouteKey": "GET /v1/companies/{company_id}/stores/payment-providers",
         "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
+        "AuthorizerId": {
+          "Ref": "AdminJwtAuthorizerId"
+        },
         "Target": {
-          "Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "EcommerceIntegration"
+              }
+            ]
+          ]
         }
       }
     },
     "StoreSelectionGetRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "ApiId": {
+          "Ref": "ExistingAdminApiId"
+        },
         "RouteKey": "GET /v1/companies/{company_id}/stores/selection",
         "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
-        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]}
+        "AuthorizerId": {
+          "Ref": "AdminJwtAuthorizerId"
+        },
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "EcommerceIntegration"
+              }
+            ]
+          ]
+        }
       }
     },
     "StoreSelectionPutRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "ApiId": {
+          "Ref": "ExistingAdminApiId"
+        },
         "RouteKey": "PUT /v1/companies/{company_id}/stores/selection",
         "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
-        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]}
+        "AuthorizerId": {
+          "Ref": "AdminJwtAuthorizerId"
+        },
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "EcommerceIntegration"
+              }
+            ]
+          ]
+        }
       }
     },
     "StoresCreateRoute": {
@@ -515,43 +705,97 @@
     "StoresDeleteRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "ApiId": {
+          "Ref": "ExistingAdminApiId"
+        },
         "RouteKey": "DELETE /v1/companies/{company_id}/stores/{store_id}",
         "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
+        "AuthorizerId": {
+          "Ref": "AdminJwtAuthorizerId"
+        },
         "Target": {
-          "Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "EcommerceIntegration"
+              }
+            ]
+          ]
         }
       }
     },
     "StoreDomainsGetRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "ApiId": {
+          "Ref": "ExistingAdminApiId"
+        },
         "RouteKey": "GET /v1/companies/{company_id}/stores/{store_id}/domains",
         "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
-        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]}
+        "AuthorizerId": {
+          "Ref": "AdminJwtAuthorizerId"
+        },
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "EcommerceIntegration"
+              }
+            ]
+          ]
+        }
       }
     },
     "StoreDomainsPutRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "ApiId": {
+          "Ref": "ExistingAdminApiId"
+        },
         "RouteKey": "PUT /v1/companies/{company_id}/stores/{store_id}/domains",
         "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
-        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]}
+        "AuthorizerId": {
+          "Ref": "AdminJwtAuthorizerId"
+        },
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "EcommerceIntegration"
+              }
+            ]
+          ]
+        }
       }
     },
     "StoreLogoUploadRequestRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
-        "ApiId": {"Ref": "ExistingAdminApiId"},
+        "ApiId": {
+          "Ref": "ExistingAdminApiId"
+        },
         "RouteKey": "POST /v1/companies/{company_id}/stores/{store_id}/logo/upload-request",
         "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "AdminJwtAuthorizerId"},
-        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "EcommerceIntegration"}]]}
+        "AuthorizerId": {
+          "Ref": "AdminJwtAuthorizerId"
+        },
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "EcommerceIntegration"
+              }
+            ]
+          ]
+        }
       }
     },
     "StoreCustomerInvitationRoute": {
@@ -766,11 +1010,25 @@
       "Type": "AWS::ApiGatewayV2::Route",
       "DeletionPolicy": "Retain",
       "Properties": {
-        "ApiId": {"Ref": "ExistingClientApiId"},
+        "ApiId": {
+          "Ref": "ExistingClientApiId"
+        },
         "RouteKey": "GET /v1/storefront/address-suggestions",
         "AuthorizationType": "JWT",
-        "AuthorizerId": {"Ref": "StorefrontJwtAuthorizerV2"},
-        "Target": {"Fn::Join": ["/", ["integrations", {"Ref": "AddressGeocoderIntegration"}]]}
+        "AuthorizerId": {
+          "Ref": "StorefrontJwtAuthorizerV2"
+        },
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "AddressGeocoderIntegration"
+              }
+            ]
+          ]
+        }
       }
     },
     "StorefrontAddressesGetRoute": {
@@ -893,6 +1151,31 @@
         }
       }
     },
+    "StorefrontOrderPaymentReportRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "ExistingClientApiId"
+        },
+        "RouteKey": "PATCH /v1/storefront/orders/{order_id}",
+        "AuthorizationType": "JWT",
+        "AuthorizerId": {
+          "Ref": "StorefrontJwtAuthorizerV2"
+        },
+        "Target": {
+          "Fn::Join": [
+            "/",
+            [
+              "integrations",
+              {
+                "Ref": "EcommercePublicIntegrationV2"
+              }
+            ]
+          ]
+        }
+      },
+      "DeletionPolicy": "Retain"
+    },
     "StorefrontOrderGetRoute": {
       "Type": "AWS::ApiGatewayV2::Route",
       "Properties": {
@@ -952,11 +1235,17 @@
     "EcommerceExchangeRatePermission": {
       "Type": "AWS::Lambda::Permission",
       "Properties": {
-        "FunctionName": {"Ref": "EcommerceFunction"},
+        "FunctionName": {
+          "Ref": "EcommerceFunction"
+        },
         "Action": "lambda:InvokeFunction",
         "Principal": "apigateway.amazonaws.com",
-        "SourceAccount": {"Ref": "AWS::AccountId"},
-        "SourceArn": {"Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/GET/v1/exchange-rates/current"}
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ExistingAdminApiId}/$default/GET/v1/exchange-rates/current"
+        }
       }
     }
   },

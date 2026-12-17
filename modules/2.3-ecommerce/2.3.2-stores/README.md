@@ -44,3 +44,25 @@ La creación del pedido mantiene las validaciones operativas (nodo activo, capac
 - Migración SQL aplicada: `9c2e5a2` (`metodos_entrega_publicos`).
 - Storefront sin fallback Delivery: `8acbafc`.
 - La consulta directa del nodo `f427c28a-3e9f-57c1-b2fa-670311389ea0` todavía devuelve `items: []`; queda pendiente revisar los registros de `tienda_metodos_entrega` en DEV para ese `tenant_id`, `store_id` y nodo. No borrar el geocoder manual hasta completar su adopción por CloudFormation.
+
+## Registro de referencia comunicado por el comprador
+
+StorefrontOrderPaymentReportRoute añade PATCH /v1/storefront/orders/{order_id}
+al mismo gateway, autorizador JWT e integración pública existentes. Código y
+validación pertenecen a Platform ecommerce_api; requiere Database 196. El frontend
+Salas ofrece la acción en móvil y desktop. Orden de publicación: datos → API y
+ruta → frontend. Este cambio no aplica recursos AWS ni modifica hosting/DNS.
+
+El 17 de diciembre de 2026, Andrea confirmó la creación manual de la ruta
+PATCH de pedidos en API Gateway DEV btqqku792c con autorización JWT.
+La definición StorefrontOrderPaymentReportRoute está preparada localmente.
+Antes de actualizar el stack debe adoptarse la ruta existente mediante importación
+CloudFormation compatible con este recurso o coordinar su sustitución controlada.
+Una actualización directa podría intentar crear una ruta duplicada.
+La configuración CORS existente ya permite PATCH y el origen de Salas.
+Queda pendiente comprobar el registro de referencia desde la tienda publicada.
+
+La ruta kgkpbp5 fue adoptada como StorefrontOrderPaymentReportRoute en
+mastererp-dev-digital-sales mediante un changeset de importación exclusivo.
+CloudFormation confirmó IMPORT_COMPLETE. Se conserva DeletionPolicy Retain
+en la definición. El registro de referencia fue validado por Andrea con PATCH 200.
