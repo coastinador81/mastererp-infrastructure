@@ -110,7 +110,7 @@
       "Properties": {
         "OriginAccessControlConfig": {
           "Name": {
-            "Fn::Sub": "mastererp-${Environment}-storefront-web"
+            "Fn::Sub": "mastererp-${Environment}-salascorreia-web"
           },
           "OriginAccessControlOriginType": "s3",
           "SigningBehavior": "always",
