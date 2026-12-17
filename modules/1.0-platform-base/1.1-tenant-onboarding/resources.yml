@@ -212,7 +212,14 @@
             },
             "COGNITO_ISSUER": {
               "Fn::Sub": "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPoolId}"
-            }
+            },
+            "MANAGED_SERVICE_ACCOUNT_ID": {
+              "Ref": "AWS::AccountId"
+            },
+            "MANAGED_SERVICE_REF": {
+              "Fn::Sub": "mastererp-${Environment}"
+            },
+            "MANAGED_SERVICE_GITHUB_OWNER": "eticayservicios"
           }
         },
         "Tags": [

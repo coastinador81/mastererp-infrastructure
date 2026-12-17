@@ -2,6 +2,7 @@
   "AWSTemplateFormatVersion": "2010-09-09",
   "Description": "MasterERP canonical company-scoped Orders API",
   "Parameters": {
+    "StandardOperationalTargets":{"Type":"String","Default":"{}"},"StandardEnvironment":{"Type":"String","Default":"DEV","AllowedValues":["DEV","STAGING","PRODUCTION"]},"StandardSourceCollation":{"Type":"String","Default":""},"StandardStorageProtocol":{"Type":"String","Default":"direct-v1","AllowedValues":["direct-v1","standard-journal-v1"]},
     "Environment": {"Type": "String", "Default": "dev", "AllowedValues": ["dev", "qa", "prod"]},
     "ArtifactBucket": {"Type": "String"},
     "OrdersArtifactKey": {"Type": "String"},
@@ -42,6 +43,7 @@
         "Code": {"S3Bucket": {"Ref": "ArtifactBucket"}, "S3Key": {"Ref": "OrdersArtifactKey"}},
         "VpcConfig": {"SubnetIds": {"Ref": "PrivateSubnetIds"}, "SecurityGroupIds": {"Ref": "SecurityGroupIds"}},
         "Environment": {"Variables": {
+    "STANDARD_OPERATIONAL_TARGETS":{"Ref":"StandardOperationalTargets"},"STANDARD_AWS_ACCOUNT_ID":{"Ref":"AWS::AccountId"},"STANDARD_ENVIRONMENT":{"Ref":"StandardEnvironment"},"STANDARD_SOURCE_COLLATION":{"Ref":"StandardSourceCollation"},"STANDARD_STORAGE_PROTOCOL":{"Ref":"StandardStorageProtocol"},
           "ENVIRONMENT": {"Ref": "Environment"}, "DATABASE_HOST": {"Ref": "DatabaseHost"},
           "DATABASE_SECRET_ARN": {"Ref": "DatabaseSecretArn"}, "COGNITO_ISSUER": {"Ref": "CognitoIssuer"},
           "COGNITO_APP_CLIENT_ID": {"Ref": "CognitoClientId"}

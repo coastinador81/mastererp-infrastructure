@@ -8,6 +8,7 @@
     }
   },
   "Resources": {
+    "InstallationManagedAdoptionRoute":{"Type":"AWS::ApiGatewayV2::Route","DeletionPolicy":"Retain","UpdateReplacePolicy":"Retain","Properties":{"ApiId":{"Ref":"AdminHttpApi"},"AuthorizationType":"AWS_IAM","RouteKey":"POST /v1/installations/{id}/managed-adoption","Target":{"Fn::Join":["/",["integrations",{"Ref":"InstallationControlIntegration"}]]}}},"InstallationManagedAdoptionPermission":{"Type":"AWS::Lambda::Permission","Properties":{"FunctionName":{"Ref":"OnboardingSessionManagerFunction"},"Action":"lambda:InvokeFunction","Principal":"apigateway.amazonaws.com","SourceAccount":{"Ref":"AWS::AccountId"},"SourceArn":{"Fn::Sub":"arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/*/POST/v1/installations/*/managed-adoption"}}},
     "InstallationControlIntegration": {
       "Type": "AWS::ApiGatewayV2::Integration",
       "DeletionPolicy": "Retain",

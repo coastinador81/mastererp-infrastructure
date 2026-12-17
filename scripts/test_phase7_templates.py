@@ -1,4 +1,6 @@
 import unittest
+import json
+from pathlib import Path
 from phase7_templates import assemble
 
 
@@ -22,6 +24,15 @@ class Phase7TemplatesTest(unittest.TestCase):
         route = template["Resources"]["StorefrontCheckoutRouteV2"]["Properties"]
         self.assertEqual(route["ApiId"], {"Ref": "ExistingClientApiId"})
         self.assertEqual(route["AuthorizerId"], {"Ref": "StorefrontJwtAuthorizerV2"})
+
+    def test_ecommerce_stripe_mode_defaults_to_test_and_is_declared_in_its_owner(self):
+        root = Path(__file__).resolve().parents[1]
+        template = json.loads((root / 'modules/2.3-ecommerce/2.3.2-stores/resources.yml').read_text())
+        mode = template['Parameters']['NexusStripeMode']
+        self.assertEqual(mode['Default'], 'test')
+        self.assertEqual(mode['AllowedValues'], ['test', 'live'])
+        self.assertEqual(template['Resources']['EcommerceFunction']['Properties']['Environment']
+                         ['Variables']['NEXUS_STRIPE_MODE'], {'Ref': 'NexusStripeMode'})
 
     def test_exchange_rate_refresh_runs_twice_daily_outside_vpc(self):
         _, template = assemble("digital-sales")

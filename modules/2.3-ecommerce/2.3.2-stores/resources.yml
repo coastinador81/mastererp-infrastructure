@@ -2,6 +2,14 @@
   "AWSTemplateFormatVersion": "2010-09-09",
   "Description": "MasterERP E-commerce API and public storefront catalog",
   "Parameters": {
+    "NexusStripeMode": {
+      "Type": "String",
+      "Default": "test",
+      "AllowedValues": [
+        "test",
+        "live"
+      ]
+    },
     "Environment": {
       "Type": "String",
       "Default": "dev",
@@ -56,6 +64,31 @@
     "AddressPlaceIndexArn": {
       "Type": "String",
       "Default": "arn:aws:geo:us-east-1:277352717693:place-index/mastererp-dev-address-index"
+    },
+    "StandardOperationalTargets": {
+      "Type": "String",
+      "Default": "{}"
+    },
+    "StandardEnvironment": {
+      "Type": "String",
+      "Default": "DEV",
+      "AllowedValues": [
+        "DEV",
+        "STAGING",
+        "PRODUCTION"
+      ]
+    },
+    "StandardSourceCollation": {
+      "Type": "String",
+      "Default": ""
+    },
+    "StandardStorageProtocol": {
+      "Type": "String",
+      "Default": "direct-v1",
+      "AllowedValues": [
+        "direct-v1",
+        "standard-journal-v1"
+      ]
     }
   },
   "Resources": {
@@ -234,6 +267,9 @@
             "COGNITO_APP_CLIENT_ID": {
               "Ref": "CognitoClientId"
             },
+            "NEXUS_STRIPE_MODE": {
+              "Ref": "NexusStripeMode"
+            },
             "STOREFRONT_COGNITO_CLIENT_ID": {
               "Ref": "StorefrontCognitoClientId"
             },
@@ -242,6 +278,21 @@
             },
             "STOREFRONT_MEDIA_PUBLIC_BASE": {
               "Ref": "StorefrontMediaPublicBase"
+            },
+            "STANDARD_OPERATIONAL_TARGETS": {
+              "Ref": "StandardOperationalTargets"
+            },
+            "STANDARD_AWS_ACCOUNT_ID": {
+              "Ref": "AWS::AccountId"
+            },
+            "STANDARD_ENVIRONMENT": {
+              "Ref": "StandardEnvironment"
+            },
+            "STANDARD_SOURCE_COLLATION": {
+              "Ref": "StandardSourceCollation"
+            },
+            "STANDARD_STORAGE_PROTOCOL": {
+              "Ref": "StandardStorageProtocol"
             }
           }
         }

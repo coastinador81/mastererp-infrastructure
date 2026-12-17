@@ -61,8 +61,9 @@ def validate(domain, template):
         if not public and route.get("AuthorizerId") != {"Ref": authorizer}:
             raise ValueError("Administrative route lacks the shared JWT authorizer")
     expected = COMMON_PARAMETERS | ({"ExistingClientApiId", "StorefrontCognitoClientId",
-                                     "StorefrontMediaBucket", "StorefrontMediaPublicBase"}
+                                     "StorefrontMediaBucket", "StorefrontMediaPublicBase", "NexusStripeMode"}
                                     if domain == "digital-sales" else set())
+    expected |= {"StandardOperationalTargets", "StandardEnvironment", "StandardSourceCollation", "StandardStorageProtocol"}
     artifacts = {key for key in template["Parameters"] if key.endswith("ArtifactKey")}
     if set(template["Parameters"]) != expected | artifacts:
         raise ValueError("Unexpected parameter contract")

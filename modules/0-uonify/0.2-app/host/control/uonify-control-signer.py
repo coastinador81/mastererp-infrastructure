@@ -25,6 +25,7 @@ ROUTES = tuple(re.compile(value) for value in (
     r'POST /v1/tenants', r'POST /v1/installations', rf'GET /v1/installations/{UUID}',
     rf'PUT /v1/tenants/{UUID}/owner',
     rf'POST /v1/installations/{UUID}/assessments', rf'POST /v1/assessments/{UUID}/decision',
+    rf'POST /v1/installations/{UUID}/managed-adoption',
     rf'POST /v1/installations/{UUID}/plans', rf'POST /v1/deployment-plans/{UUID}/decision',
     rf'GET /v1/storefront-domains/{DOMAIN}/verify',
 ))

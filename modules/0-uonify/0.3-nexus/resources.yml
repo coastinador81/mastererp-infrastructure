@@ -14,6 +14,15 @@ Parameters:
   SecurityGroupIds: {Type: CommaDelimitedList}
   CognitoIssuer: {Type: String}
   CognitoClientId: {Type: String}
+  StripeMode: {Type: String, Default: test, AllowedValues: [test, live]}
+  StripeSecretArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$'
+    Description: Separate managed secret for live or a dedicated Stripe sandbox
+  StandardOperationalTargets: {Type: String, Default: '{}'}
+  StandardEnvironment: {Type: String, Default: DEV, AllowedValues: [DEV, STAGING, PRODUCTION]}
+  StandardStorageProtocol: {Type: String, Default: direct-v1, AllowedValues: [direct-v1, standard-journal-v1]}
   PayPalEnabled: {Type: String, Default: 'false', AllowedValues: ['false', 'true']}
   PayPalRedirectUrl:
     Type: String
@@ -27,6 +36,14 @@ Parameters:
     Type: String
     Default: 2026-11-18.endive
     AllowedPattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}\.[a-z]+$'
+Conditions:
+  HasStripeSecretOverride: !Not [!Equals [!Ref StripeSecretArn, '']]
+Rules:
+  StripeLiveRequiresSeparateSecret:
+    RuleCondition: !Equals [!Ref StripeMode, live]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref StripeSecretArn, '']]
+        AssertDescription: Live requires an explicit separate secret, not the shared DEV test secret
 Resources:
   PayPalConfiguration:
     Type: AWS::SecretsManager::Secret
@@ -93,6 +110,11 @@ Resources:
           DATABASE_SECRET_ARN: !Ref DatabaseSecretArn
           COGNITO_ISSUER: !Ref CognitoIssuer
           COGNITO_APP_CLIENT_ID: !Ref CognitoClientId
+          NEXUS_STRIPE_MODE: !Ref StripeMode
+          STANDARD_OPERATIONAL_TARGETS: !Ref StandardOperationalTargets
+          STANDARD_AWS_ACCOUNT_ID: !Ref AWS::AccountId
+          STANDARD_ENVIRONMENT: !Ref StandardEnvironment
+          STANDARD_STORAGE_PROTOCOL: !Ref StandardStorageProtocol
   ConnectorRole:
     Type: AWS::IAM::Role
     Properties:
@@ -105,7 +127,11 @@ Resources:
             Version: '2012-10-17'
             Statement:
               - {Effect: Allow, Action: ['logs:CreateLogStream', 'logs:PutLogEvents'], Resource: !GetAtt ConnectorLogs.Arn}
-              - {Effect: Allow, Action: 'secretsmanager:GetSecretValue', Resource: [!Ref StripeConfiguration, !Ref PayPalConfiguration]}
+              - Effect: Allow
+                Action: 'secretsmanager:GetSecretValue'
+                Resource:
+                  - !If [HasStripeSecretOverride, !Ref StripeSecretArn, !Ref StripeConfiguration]
+                  - !Ref PayPalConfiguration
               - {Effect: Allow, Action: 'lambda:InvokeFunction', Resource: !GetAtt AuthorityFunction.Arn}
   ConnectorFunction:
     Type: AWS::Lambda::Function
@@ -124,7 +150,8 @@ Resources:
           NEXUS_PAYPAL_SECRET_ARN: !Ref PayPalConfiguration
           NEXUS_PAYPAL_ENABLED: !Ref PayPalEnabled
           NEXUS_PAYPAL_REDIRECT_URL: !Ref PayPalRedirectUrl
-          NEXUS_STRIPE_SECRET_ARN: !Ref StripeConfiguration
+          NEXUS_STRIPE_SECRET_ARN: !If [HasStripeSecretOverride, !Ref StripeSecretArn, !Ref StripeConfiguration]
+          NEXUS_STRIPE_MODE: !Ref StripeMode
           NEXUS_STRIPE_REDIRECT_URL: !Ref StripeRedirectUrl
           NEXUS_STRIPE_API_VERSION: !Ref StripeApiVersion
           NEXUS_AUTHORITY_FUNCTION: !Ref AuthorityFunction
@@ -420,4 +447,5 @@ Outputs:
   PayPalConfigurationArn: {Value: !Ref PayPalConfiguration}
   NexusFunctionArn: {Value: !GetAtt ConnectorFunction.Arn}
   NexusAuthorityFunctionArn: {Value: !GetAtt AuthorityFunction.Arn}
-  StripeConfigurationArn: {Value: !Ref StripeConfiguration}
+  NexusAuthorityRoleName: {Value: !Ref AuthorityRole}
+  StripeConfigurationArn: {Value: !If [HasStripeSecretOverride, !Ref StripeSecretArn, !Ref StripeConfiguration]}

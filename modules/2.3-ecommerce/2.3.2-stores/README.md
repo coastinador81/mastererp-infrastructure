@@ -1,5 +1,10 @@
 # eCommerce
 
+`NexusStripeMode` configura `NEXUS_STRIPE_MODE` para la lectura/publicación de
+métodos Stripe Standard. Debe coincidir con `StripeMode` del stack NEXUS; el
+valor inicial es `test`. Pasar a `live` requiere conexión live, claves y webhooks
+verificados. La declaración no activa Standard ni cambia datos o secretos.
+
 Objetivo específico: Gestionar venta online; catálogo y finanzas conservan sus datos propietarios.
 
 Responsabilidad: eCommerce, dentro de Ecommerce.

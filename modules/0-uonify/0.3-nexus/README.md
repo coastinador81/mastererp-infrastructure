@@ -37,3 +37,31 @@ Scripts: `scripts/deploy_nexus_frontend.py`, `scripts/verify_nexus_frontend.py`.
 El workflow `publish-nexus-uonify.yml` de **Platform** compila y publica exclusivamente el artefacto de `0.3-nexus`. La vista `/espacio/nexus` puede importar componentes y contratos de ese propietario sin mantener otro catálogo.
 
 Ver `HOSTING.md` para detalle operativo.
+
+## Stripe Standard y modos
+
+`StripeMode` configura conjuntamente conector y autoridad (`test` por defecto,
+`live` explícito). Las claves y los secretos de webhook deben coincidir con ese
+modo. Un despliegue selecciona un modo: cambiarlo no convierte conexiones ni
+pedidos de prueba en producción. No ejecutar una actualización con el valor
+por defecto sobre un entorno live sin conservar su parámetro real.
+
+`StripeSecretArn` permite referenciar un secreto administrado separado para live
+o un sandbox dedicado. La regla de CloudFormation exige ese parámetro si el modo
+es live. El conector recibe permiso de lectura solo sobre el secreto Stripe
+seleccionado y el secreto PayPal existente. No se sobrescribe el secreto de prueba
+compartido ni se materializan claves en la plantilla. La salida
+`StripeConfigurationArn` indica el secreto efectivo.
+
+La autoridad recibe `StandardOperationalTargets`, `StandardEnvironment` y la
+cuenta del stack. El registro vacío no activa Standard. Su rol debe añadirse a
+`OperationalRoleNames` del stack propietario de la tabla, conservando los roles
+existentes y la condición `dynamodb:LeadingKeys` por tenant/empresa. La salida
+`NexusAuthorityRoleName` identifica ese rol. El conector no recibe acceso DynamoDB.
+La migración Database 199 debe aplicarse antes de publicar el nuevo código NEXUS.
+Esta declaración no acredita despliegue ni aceptación con Stripe real.
+
+Ecommerce debe usar el mismo `NEXUS_STRIPE_MODE` al publicar los métodos de la
+tienda. La configuración de claves en Secrets Manager permanece separada del
+registro de destinos. Identidad y propiedad opaca de cuenta siguen bajo Uonify;
+conexiones, intentos, eventos y pedidos Standard usan la tabla operativa.

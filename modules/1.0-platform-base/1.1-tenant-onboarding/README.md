@@ -49,6 +49,37 @@ El componente reutiliza `AdminHttpApi` y `OnboardingSessionManagerFunction`; no 
 
 Procedimiento y recuperación: [reparación de la base DEV](../../../docs/FOUNDATION_REPAIR_DEV.md).
 
+### Reparación acotada de autenticación de instalaciones
+
+`scripts/prepare_installation_control_repair.py --output /tmp/installation-control-plan`
+prepara un change set sobre la plantilla realmente desplegada en
+`mastererp-dev-onboarding`. Corrige únicamente las seis rutas existentes de JWT a
+AWS IAM y añade `CONTROL_PLANE_CALLER_ROLE_ARN` a la Lambda de sesiones mediante
+el parámetro canónico. Reutiliza por defecto el rol configurado en Tenant Creator,
+comprueba su identidad y simula `execute-api:Invoke` para las seis rutas. Si no
+hay rol configurado, exige identificarlo y suministrar `--caller-role-arn`.
+
+No modifica permisos IAM, código Lambda, otros recursos, datos, bindings ni
+tráfico Standard. Guarda la plantilla anterior y el plan, rechaza adiciones,
+eliminaciones y reemplazos, y nunca ejecuta el change set. La ejecución se hace
+por separado después de revisar `plan.json`. Tras ejecutarlo hay que repetir la
+consulta autenticada de Uonify. Una respuesta 403 posterior puede requerir revisar
+la concesión SQL `installation.control`; el script no crea esa concesión ni
+acredita que exista. No se debe usar como despliegue general del módulo.
+`--diagnose-only` muestra las decisiones IAM y claves de contexto faltantes sin
+subir plantillas ni crear un change set. Una simulación denegada no concede
+autorización para ampliar permisos ni distingue por sí sola un problema de
+contexto de una política ausente.
+La guarda acepta reevaluaciones sin reemplazo de integraciones cuya definición
+permanece idéntica y cuyos detalles de CloudFormation atribuyen exclusivamente
+`IntegrationUri` a `OnboardingSessionManagerFunction.Arn`. Rechaza cambios reales
+de destino, otras propiedades y dependencias no explicadas por esa referencia.
+CloudFormation informa esa dependencia como `ResourceAttribute` con evaluación
+`Dynamic`. `--review-existing --output /ruta/al/plan` permite volver a validar los
+archivos guardados sin llamadas AWS ni otro change set. Compara la propuesta
+completa con la reparación reconstruida desde su plantilla original. Esta
+revisión local no acredita el estado actual del stack ni ejecuta el cambio.
+
 ## Routing nativo vigente
 
 El Admin API se administra por recursos Route/Integration individuales y un ensamblado explícito de configuración compartida. Las referencias SAM/Body anteriores son históricas; no se usan para actualizar el API. Procedimiento y límites: docs/ADMIN_API_DEPLOYMENT.md en la raíz del repositorio. No desplegar directamente los fragmentos ni reimportar OpenAPI sobre rutas modulares.

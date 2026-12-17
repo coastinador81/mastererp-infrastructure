@@ -12,10 +12,12 @@ from stabilize_admin_api import inventory, OWNER, API
 ROUTING = {'AWS::ApiGatewayV2::Api','AWS::ApiGatewayV2::Stage','AWS::ApiGatewayV2::Authorizer',
            'AWS::ApiGatewayV2::Route','AWS::ApiGatewayV2::Integration'}
 INSTALLATION_PERMISSIONS = {
+    'InstallationManagedAdoptionPermission',
     'InstallationCreatePermission', 'InstallationGetPermission',
     'InstallationAssessmentCreatePermission', 'AssessmentDecisionPermission',
     'InstallationPlanCreatePermission', 'DeploymentPlanDecisionPermission'}
 INSTALLATION_ROUTE_KEYS = {
+    'POST /v1/installations/{id}/managed-adoption',
     'POST /v1/installations', 'GET /v1/installations/{id}',
     'POST /v1/installations/{id}/assessments', 'POST /v1/assessments/{id}/decision',
     'POST /v1/installations/{id}/plans', 'POST /v1/deployment-plans/{id}/decision'}
